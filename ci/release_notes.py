@@ -31,7 +31,7 @@ def main():
     previous_tag, out = sys.argv[1:]
     bullets = [f"- **{e['title']}** — {e['body']}" if e["body"] else f"- {e['title']}" for e in entries_since(previous_tag)]
     text = "## What's new\n\n" + "\n".join(bullets)
-    text += "\n\nInstall Squill.apk below, or let Shoal install and update it for you. Free software under the GPL-3.0.\n"
+    text += "\n\nInstall CuttleNotes.apk below, or let Cuttle Apps (formerly Shoal) install and update it for you. Squill.apk is the same file under its old name. Free software under the GPL-3.0.\n"
     Path(out).write_text(text, encoding="utf-8")
 
 

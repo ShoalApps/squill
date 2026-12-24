@@ -75,7 +75,7 @@ fun SettingsScreen(notes: io.github.shoalapps.squill.notes.NotesViewModel, onBac
         if (uri != null) runCatching {
             val text = context.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }
             Store.import(context, text).also { Scheduler.scheduleAll(context) }
-        }.onSuccess { toast("Restored $it reminders") }.onFailure { toast("That isn't a Squill backup") }
+        }.onSuccess { toast("Restored $it reminders") }.onFailure { toast("That isn't a CuttleNotes backup") }
     }
     val backupNotes = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) notes.bulk({ vault -> context.contentResolver.openOutputStream(uri, "wt")!!.use { vault.export(it) } }) { result ->
@@ -193,7 +193,7 @@ fun SettingsScreen(notes: io.github.shoalapps.squill.notes.NotesViewModel, onBac
     ) { padding ->
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState())) {
             SupportCard(
-                title = "Support Shoal",
+                title = "Support Cuttle Apps",
                 description = "Free, open source and ad-free. Donations on Liberapay keep it going.",
                 donateLabel = "Donate",
                 onDonateLabel = "Donate on Liberapay",
@@ -237,7 +237,7 @@ fun SettingsScreen(notes: io.github.shoalapps.squill.notes.NotesViewModel, onBac
             )
             ListItem(
                 headlineContent = { Text("Take the tour") },
-                supportingContent = { Text("What each part of Squill does") },
+                supportingContent = { Text("What each part of CuttleNotes does") },
                 modifier = Modifier.clickable(onClick = onTour),
             )
             PlaceRow(notes, askFolder, onAsked)
@@ -245,7 +245,7 @@ fun SettingsScreen(notes: io.github.shoalapps.squill.notes.NotesViewModel, onBac
             SyncRow(notes)
             ListItem(
                 headlineContent = { Text("Back up notes") },
-                supportingContent = { Text("Save them all as a zip of Markdown files, which any Markdown app can open. Uninstalling Squill deletes them otherwise.") },
+                supportingContent = { Text("Save them all as a zip of Markdown files, which any Markdown app can open. Uninstalling CuttleNotes deletes them otherwise.") },
                 modifier = Modifier.clickable { backupNotes.launch("squill-notes.zip") },
             )
             ListItem(
@@ -275,7 +275,7 @@ fun SettingsScreen(notes: io.github.shoalapps.squill.notes.NotesViewModel, onBac
             )
             ListItem(
                 headlineContent = { Text("Back up reminders") },
-                supportingContent = { Text("Save them to a file you choose. Uninstalling Squill deletes them otherwise.") },
+                supportingContent = { Text("Save them to a file you choose. Uninstalling CuttleNotes deletes them otherwise.") },
                 modifier = Modifier.clickable { backup.launch("squill-backup.json") },
             )
             ListItem(
@@ -285,24 +285,24 @@ fun SettingsScreen(notes: io.github.shoalapps.squill.notes.NotesViewModel, onBac
             )
             ListItem(
                 headlineContent = { Text("Check for updates") },
-                supportingContent = { Text("Opens Shoal if you have it, or the releases page") },
+                supportingContent = { Text("Opens Cuttle Apps (formerly Shoal) if you have it, or the releases page") },
                 modifier = Modifier.clickable { ShoalManager.checkForUpdates(context) },
             )
             ListItem(
                 headlineContent = { Text("Source code") },
                 supportingContent = { Text("Free software under the GPL-3.0") },
-                modifier = Modifier.clickable { open(context, "https://github.com/ShoalApps/squill") },
+                modifier = Modifier.clickable { open(context, "https://github.com/${context.getString(R.string.github_owner)}/squill") },
             )
             ListItem(
                 headlineContent = { Text("Privacy") },
-                supportingContent = { Text("Everything stays on your devices. No account, no cloud and no tracking. Squill only connects to a computer you pair it with.") },
-                modifier = Modifier.clickable { open(context, "https://shoalapps.github.io/privacy.html") },
+                supportingContent = { Text("Everything stays on your devices. No account, no cloud and no tracking. CuttleNotes only connects to a computer you pair it with.") },
+                modifier = Modifier.clickable { open(context, "https://${context.getString(R.string.github_owner)}.github.io/privacy.html") },
             )
         }
     }
 }
 
-/** Restarts Squill so that it opens from the new place, with nothing left over from the old one. */
+/** Restarts CuttleNotes so that it opens from the new place, with nothing left over from the old one. */
 private fun restart(context: Context) {
     val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
     context.startActivity(intent)
@@ -312,12 +312,14 @@ private fun restart(context: Context) {
 private fun canUseSharedFolder(context: Context) = if (android.os.Build.VERSION.SDK_INT >= 30) android.os.Environment.isExternalStorageManager()
     else androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.WRITE_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
-/** Private to Squill, or an ordinary folder other apps can open. */
+/** Where notes other apps can open are kept. Looked up each time, as Android can hide the folder until access is allowed. */
+internal fun sharedNotes() = io.github.shoalapps.squill.notes.NotesFolder.inside(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS))
+
+/** Private to CuttleNotes, or an ordinary folder other apps can open. */
 @Composable
 private fun PlaceRow(notes: io.github.shoalapps.squill.notes.NotesViewModel, askFolder: Boolean, onAsked: () -> Unit) {
     val context = LocalContext.current
     val isPrivate = notes.root == notes.privateRoot
-    val shared = remember { java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS), "Squill") }
     var choosing by remember { mutableStateOf(askFolder) }
     var moving by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -330,23 +332,23 @@ private fun PlaceRow(notes: io.github.shoalapps.squill.notes.NotesViewModel, ask
         }
     }
     fun goShared() {
-        if (canUseSharedFolder(context)) moveTo(shared, shared.path)
+        if (canUseSharedFolder(context)) sharedNotes().let { moveTo(it, it.path) }
         else if (android.os.Build.VERSION.SDK_INT >= 30) {
             waitingForAccess = true
             runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, "package:${context.packageName}".toUri())) }
                 .onFailure { context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
-        } else failure = "Allow Squill to use your files in your phone's app settings, then try again."
+        } else failure = "Allow CuttleNotes to use your files in your phone's app settings, then try again."
     }
     // Coming back from the system's permission screen.
     val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
     androidx.compose.runtime.LaunchedEffect(owner, waitingForAccess) {
         if (waitingForAccess) owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
-            if (canUseSharedFolder(context)) { waitingForAccess = false; moveTo(shared, shared.path) }
+            if (canUseSharedFolder(context)) { waitingForAccess = false; sharedNotes().let { moveTo(it, it.path) } }
         }
     }
     ListItem(
         headlineContent = { Text("Where your notes live") },
-        supportingContent = { Text(if (isPrivate) "Private: only Squill can reach them" else io.github.shoalapps.squill.notes.NotesPlace.of(notes.root, notes.privateRoot) + ". Other apps can see them") },
+        supportingContent = { Text(if (isPrivate) "Private: only CuttleNotes can reach them" else io.github.shoalapps.squill.notes.NotesPlace.of(notes.root, notes.privateRoot) + ". Other apps can see them") },
         modifier = Modifier.clickable { choosing = true },
     )
     if (choosing) androidx.compose.material3.AlertDialog(
@@ -354,14 +356,14 @@ private fun PlaceRow(notes: io.github.shoalapps.squill.notes.NotesViewModel, ask
         title = { Text("Where your notes live") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Private keeps them where no other app can reach them. They're removed if you uninstall Squill.")
-                Text("Documents / Squill keeps them as ordinary files that file managers, Obsidian and backup apps can open, and they stay if you uninstall. Android will ask you to allow Squill access to your files.")
+                Text("Private keeps them where no other app can reach them. They're removed if you uninstall CuttleNotes.")
+                Text("Documents / ${sharedNotes().name} keeps them as ordinary files that file managers, Obsidian and backup apps can open, and they stay if you uninstall. Android will ask you to allow CuttleNotes access to your files.")
                 if (moving) Text("Moving your notes…", fontWeight = FontWeight.Bold)
                 failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
-            if (isPrivate) TextButton(enabled = !moving, onClick = { failure = null; goShared() }) { Text("Use Documents / Squill") }
+            if (isPrivate) TextButton(enabled = !moving, onClick = { failure = null; goShared() }) { Text("Use Documents / ${sharedNotes().name}") }
             else TextButton(enabled = !moving, onClick = { failure = null; moveTo(notes.privateRoot, null) }) { Text("Make private") }
         },
         dismissButton = { TextButton(onClick = { choosing = false; onAsked() }) { Text("Cancel") } },
@@ -377,7 +379,7 @@ private fun EncryptRow(notes: io.github.shoalapps.squill.notes.NotesViewModel) {
     var failure by remember { mutableStateOf<String?>(null) }
     ListItem(
         headlineContent = { Text("Encrypt all notes") },
-        supportingContent = { Text(if (encrypted) "On. Squill asks for your password when it opens, and locks after five minutes away" else "Off. Ask for a password to open your notes, drawings and everything else") },
+        supportingContent = { Text(if (encrypted) "On. CuttleNotes asks for your password when it opens, and locks after five minutes away" else "Off. Ask for a password to open your notes, drawings and everything else") },
         trailingContent = { androidx.compose.material3.Switch(encrypted, { failure = null; asking = true }) },
     )
     if (encrypted) ListItem(
@@ -452,7 +454,7 @@ private fun PairDialog(notes: io.github.shoalapps.squill.notes.NotesViewModel, o
         title = { Text("Pair with your computer") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Open Squill on your computer, choose Pair a device, and type the code it shows.")
+                Text("Open CuttleNotes on your computer, choose Pair a device, and type the code it shows.")
                 androidx.compose.material3.OutlinedTextField(code, { code = it }, label = { Text("Code") }, singleLine = true, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Pairing code" })
                 androidx.compose.material3.OutlinedTextField(address, { address = it.substringBefore(':') }, label = { Text("Computer's address") }, singleLine = true, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Computer's address" })
                 Text(message, style = MaterialTheme.typography.bodySmall)
@@ -464,7 +466,7 @@ private fun PairDialog(notes: io.github.shoalapps.squill.notes.NotesViewModel, o
                 message = "Pairing…"
                 notes.pair(address, port, code) { result ->
                     working = false
-                    result.onSuccess { onClose() }.onFailure { message = "That didn't work. Check the code, and that Squill is showing it." }
+                    result.onSuccess { onClose() }.onFailure { message = "That didn't work. Check the code, and that CuttleNotes is showing it." }
                 }
             }) { Text("Pair") }
         },

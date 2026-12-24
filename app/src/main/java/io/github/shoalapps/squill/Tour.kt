@@ -37,11 +37,11 @@ import androidx.compose.ui.unit.dp
 private class TourPage(val act: SquillyAct, val title: String, val says: String, val points: List<String>)
 
 private val Pages = listOf(
-    TourPage(SquillyAct.WAVE, "Hello, I'm Squilly", "Let me show you around. I've got plenty of arms for pointing.", listOf("Squill keeps your notes, drawings, paintings, slides and reminders in one place.", "You can take this tour again any time from Settings.")),
+    TourPage(SquillyAct.WAVE, "Hello, I'm Squilly", "Let me show you around. I've got plenty of arms for pointing.", listOf("CuttleNotes keeps your notes, drawings, paintings, slides and reminders in one place.", "You can take this tour again any time from Settings.")),
     TourPage(SquillyAct.WRITE, "Notes", "Just start writing. I save everything as you go.", listOf("Tap New note and type. The eye and pencil at the top switch between reading and writing.", "Pin a note, give it a colour, or sort notes into folders. Add #tags to find them later.", "The small + button makes checklists, drawings, paintings and presentations. Long-press a card for more.")),
     TourPage(SquillyAct.LINK, "Links and the graph", "Drag one dot onto another and I'll link those notes.", listOf("Type [[ in a note to link to another one. Each note shows what links back to it.", "The Graph tab shows every note as a dot and every link as a line.", "Pinch to zoom, and tap a dot to open that note.")),
     TourPage(SquillyAct.SKETCH, "Drawing", "Quick sketches, with very little delay. Lovely with a pen.", listOf("Once you've used a pen, fingers only move the page around, so a resting palm draws nothing.", "A pen's eraser end, or its button, rubs things out.", "The brush button while you're writing puts a drawing right inside your note.")),
-    TourPage(SquillyAct.PAINT, "Painting", "This is where things get messy, in the best way.", listOf("A full studio with layers, blend modes, brushes, selections and filters.", "Simple mode keeps things easy. The menu switches to Advanced for everything, or Focus for just the canvas.", "Open pictures in Squill from other apps, and save in a format Krita can open.")),
+    TourPage(SquillyAct.PAINT, "Painting", "This is where things get messy, in the best way.", listOf("A full studio with layers, blend modes, brushes, selections and filters.", "Simple mode keeps things easy. The menu switches to Advanced for everything, or Focus for just the canvas.", "Open pictures in CuttleNotes from other apps, and save in a format Krita can open.")),
     TourPage(SquillyAct.SLIDES, "Slides and documents", "Make a whole presentation on your phone. I'll hold the clicker.", listOf("Drag things around, tap Play to present, and have things appear click by click.", "Open and save Word and PowerPoint files, and save notes as PDFs.")),
     TourPage(SquillyAct.BELL, "Reminders", "I'll ring at the exact minute. Very punctual, squid.", listOf("The Reminders tab has alarms, once or on a repeat, with Done and Snooze on the notification.", "Any note's menu has Remind me, and there's a widget for your home screen.")),
     TourPage(SquillyAct.LOCK, "Keeping things private", "No accounts, no cloud, no tracking. I can keep a secret.", listOf("Locked notes have their own password, and lock again when you leave.", "Settings can encrypt all your notes, or sync them directly with your computer.")),
@@ -56,7 +56,7 @@ private fun SquillyStage(act: SquillyAct, says: String) {
     }
 }
 
-/** What each part of Squill does, shown once, and whenever it's asked for from Settings. */
+/** What each part of CuttleNotes does, shown once, and whenever it's asked for from Settings. */
 @Composable
 fun TourScreen(onDone: (chooseFolder: Boolean) -> Unit) {
     var index by rememberSaveable { mutableIntStateOf(0) }
@@ -79,11 +79,11 @@ fun TourScreen(onDone: (chooseFolder: Boolean) -> Unit) {
                 } else {
                     SquillyStage(SquillyAct.HOME, "Last thing, then I'll get out of your way.")
                     Text("Where should your notes live?", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                    Text("They start out private to Squill, where no other app can reach them.", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth())
-                    Text("Or keep them in Documents/Squill, as ordinary files that apps like file managers and Obsidian can open.", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth())
+                    Text("They start out private to CuttleNotes, where no other app can reach them.", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth())
+                    Text("Or keep them in Documents/${sharedNotes().name}, as ordinary files that apps like file managers and Obsidian can open.", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth())
                     Text("You can change this later in Settings.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
                     Button(onClick = { onDone(false) }, modifier = Modifier.fillMaxWidth()) { Text("Keep them private") }
-                    OutlinedButton(onClick = { onDone(true) }, modifier = Modifier.fillMaxWidth()) { Text("Use Documents/Squill") }
+                    OutlinedButton(onClick = { onDone(true) }, modifier = Modifier.fillMaxWidth()) { Text("Use Documents/${sharedNotes().name}") }
                 }
             }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {

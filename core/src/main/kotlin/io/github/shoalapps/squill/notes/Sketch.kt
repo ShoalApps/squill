@@ -102,7 +102,7 @@ data class Sketch(
         private const val MARK = "squill-sketch"
         private val json = Json { ignoreUnknownKeys = true }
 
-        /** The drawing in an SVG Squill saved, or null if it's some other picture. */
+        /** The drawing in an SVG CuttleNotes saved, or null if it's some other picture. */
         fun parse(svg: String): Sketch? {
             val open = "<metadata id=\"$MARK\">"
             val start = svg.indexOf(open)

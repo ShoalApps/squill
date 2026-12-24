@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
             ACTION_JOT -> vm.jot("")
             ACTION_NEW_NOTE, ACTION_NEW_LIST, ACTION_NEW_DRAWING, ACTION_TODAY -> notes.quick(intent.action!!)
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }?.let { text ->
-                // Squill appears twice in the share sheet: as a note, and as a reminder.
+                // CuttleNotes appears twice in the share sheet: as a note, and as a reminder.
                 if (intent.component?.className?.endsWith(".ShareAsNote") == true) notes.share(text)
                 else vm.jot(text.trim().lineSequence().first().take(200))
             }

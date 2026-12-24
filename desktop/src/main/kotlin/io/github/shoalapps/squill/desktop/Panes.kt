@@ -265,7 +265,7 @@ fun DeckPane(deck: Deck, modifier: Modifier = Modifier) {
         Column(Modifier.weight(1f).fillMaxSize().background(c.surfaceContainerLow).padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             val slide = deck.slides[index.coerceIn(deck.slides.indices)]
             SlidePane(slide, Modifier.fillMaxWidth())
-            Text("Slide ${index + 1} of ${deck.slides.size}. Edit slides in Squill on your phone.", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
+            Text("Slide ${index + 1} of ${deck.slides.size}. Edit slides in CuttleNotes on your phone.", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
             if (slide.notes.isNotBlank()) Text(slide.notes, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
         }
     }

@@ -46,11 +46,16 @@ jobs:
         run: ./gradlew assembleRelease testDebugUnitTest :core:test :desktop:test --stacktrace
 
       - name: Publish release
-        run: cp app/build/outputs/apk/release/app-release.apk Squill.apk
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk CuttleNotes.apk
+          # Installed copies of Shoal look for the update under the old name.
+          cp CuttleNotes.apk Squill.apk
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: build-${{ github.run_number }}
-          name: Squill build ${{ github.run_number }}
+          name: CuttleNotes build ${{ github.run_number }}
           body_path: ${{ runner.temp }}/release-notes.md
-          files: Squill.apk
+          files: |
+            CuttleNotes.apk
+            Squill.apk
           make_latest: true

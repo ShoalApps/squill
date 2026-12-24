@@ -271,7 +271,7 @@ class Model(val root: File, private val hosting: Boolean = true, private val dev
             .onSuccess { _unsaved.value = _unsaved.value - path }
             .onFailure {
                 // Said once, not every two seconds while it keeps being tried.
-                if (path !in _unsaved.value) _problem.value = "\"${titleOf(path)}\" couldn't be saved: ${it.message}. Your words are still here, and Squill will keep trying."
+                if (path !in _unsaved.value) _problem.value = "\"${titleOf(path)}\" couldn't be saved: ${it.message}. Your words are still here, and CuttleNotes will keep trying."
                 _unsaved.value = _unsaved.value + path
             }
         publishWaiting()
@@ -317,7 +317,7 @@ class Model(val root: File, private val hosting: Boolean = true, private val dev
                 "pptx" -> vault.createDeck(folder, name, file.inputStream().use { Pptx.import(it) })
                 "md", "markdown" -> file.readBytes().let { bytes -> vault.createFile(folder, name, "md") { it.write(bytes) } }
                 "txt" -> vault.create(folder, name, file.readText()).path
-                else -> throw VaultException("Squill can bring in Word, PowerPoint, Markdown and text files")
+                else -> throw VaultException("CuttleNotes can bring in Word, PowerPoint, Markdown and text files")
             }.also { drafts.appeared(it) }
         } catch (e: VaultException) { throw e } catch (e: Exception) { throw VaultException("${file.name} couldn't be read, so nothing was brought in: ${e.message}") }
     }
@@ -443,7 +443,7 @@ class Model(val root: File, private val hosting: Boolean = true, private val dev
     }
 
     fun beginPairing() {
-        if (hosting && server == null) { _problem.value = "Devices can't connect just now, because sync couldn't start. Close any other copy of Squill, then open this one again."; return }
+        if (hosting && server == null) { _problem.value = "Devices can't connect just now, because sync couldn't start. Close any other copy of CuttleNotes, then open this one again."; return }
         val code = SyncCrypto.pairingCode()
         server?.allowPairing(code)
         _pairingCode.value = code

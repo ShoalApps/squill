@@ -79,13 +79,13 @@ fun EncryptSection(model: Model) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Encrypt this folder", style = MaterialTheme.typography.titleMedium)
         if (encrypted) {
-            Text("On. Squill asks for the password when it opens, and devices can only sync while it's unlocked.", style = MaterialTheme.typography.bodyMedium)
+            Text("On. CuttleNotes asks for the password when it opens, and devices can only sync while it's unlocked.", style = MaterialTheme.typography.bodyMedium)
             OutlinedButton(onClick = { model.lockNow() }) { Text("Lock now") }
             PasswordBox(first, "Password") { first = it; failure = null }
             OutlinedButton(enabled = !busy && first.isNotEmpty(), onClick = { busy = true; model.decrypt(first) { finished(it) } }) { Text("Stop encrypting") }
         } else {
             Text("Seals everything here under a password for this computer, which can differ from your phone's. File names stay visible, and other programs won't be able to read your notes.", style = MaterialTheme.typography.bodyMedium)
-            Text("If you forget this password, nobody can get these notes back. Not even Squill.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+            Text("If you forget this password, nobody can get these notes back. Not even CuttleNotes.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             PasswordBox(first, "Password") { first = it; failure = null }
             PasswordBox(second, "Password again") { second = it }
             if (second.isNotEmpty() && first != second) Text("Those don't match yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)

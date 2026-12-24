@@ -1,4 +1,6 @@
-<p align="center"><a href="https://shoalapps.github.io/"><img src="https://raw.githubusercontent.com/ShoalApps/shoalapps.github.io/main/assets/readme/squill.svg" alt="Squill - a Shoal app, with the rest of the Shoal family" width="100%"></a></p>
+<p align="center"><img src="icon.svg" alt="" width="160"></p>
+<h1 align="center">CuttleNotes</h1>
+<p align="center">Formerly Squill. Part of Cuttle Apps.</p>
 
 Notes, links and reminders, as ordinary files on your phone. A Material You notes app for Android.
 
@@ -21,13 +23,13 @@ Notes, links and reminders, as ordinary files on your phone. A Material You note
 
 ## Private by choice
 
-- **Squilly's tour** shows what each part of Squill does on first run, and again from Settings.
-- **Where notes live**: private to Squill, or `Documents/Squill` as ordinary files other apps can open. Settings moves everything, and only removes the originals once it has all arrived.
-- **Encrypt all notes**: AES-256-GCM under a password that's never stored. Squill asks for it when it opens and locks after five minutes away. File names stay visible, and backups aren't encrypted. The computer can encrypt its folder too, under its own password, in Devices. Reminders on the phone stay unencrypted, in private storage, so they can still ring while notes are locked.
+- **Squilly's tour** shows what each part of CuttleNotes does on first run, and again from Settings.
+- **Where notes live**: private to CuttleNotes, or `Documents/CuttleNotes` as ordinary files other apps can open. If you already keep them in `Documents/Squill`, they stay there. Settings moves everything, and only removes the originals once it has all arrived.
+- **Encrypt all notes**: AES-256-GCM under a password that's never stored. CuttleNotes asks for it when it opens and locks after five minutes away. File names stay visible, and backups aren't encrypted. The computer can encrypt its folder too, under its own password, in Devices. Reminders on the phone stay unencrypted, in private storage, so they can still ring while notes are locked.
 - **Locked notes**: a separate encrypted vault with its own password, names included. It stays out of the list, search, graph and sync, and locks when you leave.
 - **Forgetting a password loses those notes for good.** There's no recovery.
 - **Graph linking**: drag one note onto another on the phone to link them, with Undo.
-- **Open with Squill**: pictures open as paintings, and `.md`, `.docx`, `.pptx`, `.ora` and `.kra` files come in too. Formats Android can't decode, such as SVG and most TIFF, are refused with a message.
+- **Open with CuttleNotes**: pictures open as paintings, and `.md`, `.docx`, `.pptx`, `.ora` and `.kra` files come in too. Formats Android can't decode, such as SVG and most TIFF, are refused with a message.
 
 ## Drawing
 
@@ -62,11 +64,11 @@ Not everything in Krita is here: there are no filter masks, vector layers, anima
 - Presentations you can really edit on a phone: drag, resize and restyle text, boxes, circles, lines and pictures, with speaker notes
 - Slide layouts, colour themes, and guides that line things up as you drag
 - Reveal things click by click when presenting, with undo and redo throughout
-- Open and save PowerPoint (.pptx). What's on the slide travels; reveal steps stay in Squill, and imported animations and master slides don't come across
+- Open and save PowerPoint (.pptx). What's on the slide travels; reveal steps stay in CuttleNotes, and imported animations and master slides don't come across
 
 ## Sync and your computer
 
-- [Squill for Linux, Windows and Mac](https://github.com/ShoalApps/squill/releases/tag/desktop-latest) keeps your notes as ordinary files in a folder, so other Markdown apps can open it too
+- [CuttleNotes for Linux, Windows and Mac](../../releases/tag/desktop-latest) keeps your notes as ordinary files in a folder, `CuttleNotes` in your home folder unless you had a `Squill` one or choose another, so other Markdown apps can open it too
 - Write and read notes there with a live preview, backlinks, the graph, tags and search. Draw there with a mouse or tablet, with an eraser, selection, and undo. Edit slide text, speaker notes and order too. Paint there too, with brushes, an eraser, layers and blend modes, though the advanced painting tools are on the phone, and a painting with anything the computer can't keep, such as filter masks, opens read-only. The layout of slides is edited on your phone
 - On the computer, Ctrl+P (Cmd+P on a Mac) goes to any note or command and F1 lists every shortcut. There's a trash, find in a note, and export to Word or a web page
 - If a save fails on the computer, your words are held and tried again, and it warns you before closing
@@ -76,7 +78,7 @@ Not everything in Krita is here: there are no filter masks, vector layers, anima
 ## Reminders
 
 - One-off, daily, weekday, weekly, monthly and yearly reminders that ring at the exact minute, even in Doze
-- Repeat every few days, weeks, months or years, or only on chosen days. An older Squill synced with this one rings on the plain repeat instead
+- Repeat every few days, weeks, months or years, or only on chosen days. An older CuttleNotes synced with this one rings on the plain repeat instead
 - Type "call mum tomorrow 5pm" and tap to set the time. Search reminders, and undo a tick or a delete
 - Done and Snooze buttons on the notification, with a snooze length you choose
 - Overdue, Today, Tomorrow and Later at a glance, plus one-tap times when you jot something down
@@ -85,10 +87,10 @@ Not everything in Krita is here: there are no filter masks, vector layers, anima
 - Back up to a file of your choosing and restore it later
 - Anything that came due while your phone was off rings when it starts up again
 - Colours follow your wallpaper on Android 12+
-- No account, no cloud and no tracking: Squill only ever connects to a computer you've paired it with
+- No account, no cloud and no tracking: CuttleNotes only ever connects to a computer you've paired it with
 
-Part of [Shoal](https://github.com/ShoalApps). Free software under the GPL-3.0.
+Part of Cuttle Apps, which was called Shoal. Free software under the GPL-3.0.
 
 ## Support
 
-Shoal is free, open source and has no ads. If you'd like to help it keep going, you can [support Shoal on Liberapay](https://liberapay.com/ShoalApps).
+Cuttle Apps are free, open source and have no ads. If you'd like to help them keep going, you can [support them on Liberapay](https://liberapay.com/ShoalApps).

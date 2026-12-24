@@ -29,14 +29,15 @@ compose.desktop {
         mainClass = "io.github.shoalapps.squill.desktop.MainKt"
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.Msi, TargetFormat.Dmg)
-            packageName = "Squill"
+            packageName = "CuttleNotes"
             packageVersion = "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
             description = "Notes, drawings, paintings and slides, as files on your computer"
-            vendor = "Shoal"
+            vendor = "Cuttle Apps"
             licenseFile.set(rootProject.file("LICENSE"))
             modules("java.instrument", "jdk.unsupported")
-            linux { iconFile.set(project.file("icon.png")); menuGroup = "Office" }
-            windows { iconFile.set(project.file("icon.ico")); menu = true; shortcut = true }
+            // These keep the ids from when it was called Squill, so installing CuttleNotes replaces it.
+            linux { packageName = "squill"; iconFile.set(project.file("icon.png")); menuGroup = "Office" }
+            windows { upgradeUuid = "954f988e-4be8-3077-90eb-5b9dfabb0f1d"; iconFile.set(project.file("icon.ico")); menu = true; shortcut = true }
             macOS { iconFile.set(project.file("icon.icns")) }
         }
     }

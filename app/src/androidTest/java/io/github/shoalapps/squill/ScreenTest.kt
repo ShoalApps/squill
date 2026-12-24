@@ -100,7 +100,7 @@ class ScreenTest {
 
     @Test fun settingsShowsTheSupportCardAndComesBack() {
         rule.onNodeWithContentDescription("Settings").performClick()
-        rule.onNodeWithText("Support Shoal").assertExists()
+        rule.onNodeWithText("Support Cuttle Apps").assertExists()
         rule.onNodeWithContentDescription("Back").performClick()
         rule.onNodeWithContentDescription("Jot down").assertExists()
     }

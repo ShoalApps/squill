@@ -23,7 +23,7 @@ data class Note(
 }
 
 /**
- * The note's file: Markdown with optional front matter. Properties Squill doesn't use are kept
+ * The note's file: Markdown with optional front matter. Properties CuttleNotes doesn't use are kept
  * exactly as found, so a note from another app comes through a round trip unchanged.
  */
 object NoteFile {
@@ -567,7 +567,7 @@ class Vault(val root: File, historyClock: () -> Long = System::currentTimeMillis
         val bytes = readUpTo(input, MAX_IMPORT) ?: return 0
         // Still sealed under another vault's key, so it could never be read here.
         if (NoteCipher.isSealed(bytes)) return 0
-        // Only Squill's own drawings and presentations, and real OpenRaster, not just any file with that ending.
+        // Only CuttleNotes's own drawings and presentations, and real OpenRaster, not just any file with that ending.
         if (extension == "svg" && Sketch.parse(bytes.toString(Charsets.UTF_8)) == null) return 0
         if (extension == "deck" && Deck.parse(bytes.toString(Charsets.UTF_8)) == null) return 0
         if (extension == "ora" && !looksLikeOra(bytes)) return 0

@@ -51,7 +51,7 @@ class SquillWidget : GlanceAppWidget() {
                 ) {
                     Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            "Squill",
+                            "CuttleNotes",
                             modifier = GlanceModifier.defaultWeight(),
                             style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold),
                         )

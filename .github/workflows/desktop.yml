@@ -17,16 +17,20 @@ jobs:
         include:
           - os: ubuntu-latest
             task: packageDeb createDistributable
+            java: temurin
           - os: windows-latest
             task: packageMsi
+            java: temurin
           - os: macos-latest
             task: packageDmg
+            # The Mac runners have no Temurin 21 of their own, and downloading it needs a service that can be offline.
+            java: zulu
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
         with:
-          distribution: temurin
+          distribution: ${{ matrix.java }}
           java-version: 21
       - uses: gradle/actions/setup-gradle@v6
       - name: Build
@@ -40,14 +44,17 @@ jobs:
         run: |
           mkdir out
           cd desktop/build/compose/binaries/main
-          for f in deb/*.deb; do [ -f "$f" ] && cp "$f" "$GITHUB_WORKSPACE/out/Squill-linux.deb"; done
-          for f in msi/*.msi; do [ -f "$f" ] && cp "$f" "$GITHUB_WORKSPACE/out/Squill-windows.msi"; done
-          for f in dmg/*.dmg; do [ -f "$f" ] && cp "$f" "$GITHUB_WORKSPACE/out/Squill-mac.dmg"; done
-          if [ -d app/Squill ]; then tar -C app -czf "$GITHUB_WORKSPACE/out/Squill-linux.tar.gz" Squill; fi
+          for f in deb/*.deb; do [ -f "$f" ] && cp "$f" "$GITHUB_WORKSPACE/out/CuttleNotes-linux.deb"; done
+          for f in msi/*.msi; do [ -f "$f" ] && cp "$f" "$GITHUB_WORKSPACE/out/CuttleNotes-windows.msi"; done
+          for f in dmg/*.dmg; do [ -f "$f" ] && cp "$f" "$GITHUB_WORKSPACE/out/CuttleNotes-mac.dmg"; done
+          if [ "$RUNNER_OS" = Linux ]; then tar -C app -czf "$GITHUB_WORKSPACE/out/CuttleNotes-linux.tar.gz" CuttleNotes; fi
+          # The names from before the app was renamed, which older links still use.
+          cd "$GITHUB_WORKSPACE/out"
+          for f in CuttleNotes-*; do cp "$f" "Squill-${f#CuttleNotes-}"; done
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: desktop-latest
-          name: Squill for your computer
-          body: Squill for Linux, Windows and Mac. It syncs directly with Squill on your phone over your own network. The Windows and Mac versions aren't signed yet, so your computer will warn you the first time you open them.
+          name: CuttleNotes for your computer
+          body: CuttleNotes, formerly Squill, for Linux, Windows and Mac. It syncs directly with CuttleNotes on your phone over your own network. The Windows and Mac versions aren't signed yet, so your computer will warn you the first time you open them. The Squill files are copies of the CuttleNotes ones, kept so that older links work. On a Mac, delete the old Squill app yourself after installing this one; your notes stay where they are.
           files: out/*
           make_latest: false

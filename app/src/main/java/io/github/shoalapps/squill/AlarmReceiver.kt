@@ -80,7 +80,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             val n = NotificationCompat.Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_stat_ink)
+                .setSmallIcon(R.drawable.ic_stat_cuttle)
                 .setContentTitle(r.title)
                 .setContentText(r.note.ifBlank { null })
                 .setStyle(NotificationCompat.BigTextStyle().bigText(r.note.ifBlank { r.title }))
