@@ -387,6 +387,9 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
     fun save(path: String, body: String, pinned: Boolean, colour: String?, onDone: (Note) -> Unit = {}) =
         act<Note?>({ it?.let(onDone) }) { if (File(root, path).exists()) vault.save(path, body, pinned, colour) else null }
 
+    /** Ticks a task from its card, unless that line has changed since the card was drawn. */
+    fun tick(path: String, line: WidgetLines.Line) = act<Unit> { vault.flipWidgetTask(path, line.index, line.fingerprint) }
+
     /** For when the screen is going away: saved before this returns, so nothing typed is lost. */
     fun saveNow(path: String, body: String, pinned: Boolean, colour: String?) {
         runBlocking(queue) {

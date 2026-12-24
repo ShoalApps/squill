@@ -54,7 +54,8 @@ class NotesFlowTest {
     private fun waitFor(check: () -> Boolean) = rule.waitUntil(8000, check)
 
     @Test fun aNewNoteIsWrittenToAFileAsYouType() {
-        rule.onNodeWithContentDescription("New note").performClick()
+        rule.onNodeWithContentDescription("New").performClick()
+        rule.onNodeWithText("New note").performClick()
         waitDescription("Note text")
         rule.onNodeWithContentDescription("Note text").performTextInput("Buy **ink**")
         waitFor { File(root, "Untitled.md").takeIf { it.exists() }?.readText() == "Buy **ink**" }
@@ -64,7 +65,8 @@ class NotesFlowTest {
     }
 
     @Test fun leavingStraightAwayStillSavesEverything() {
-        rule.onNodeWithContentDescription("New note").performClick()
+        rule.onNodeWithContentDescription("New").performClick()
+        rule.onNodeWithText("New note").performClick()
         waitDescription("Note text")
         rule.onNodeWithContentDescription("Note text").performTextInput("typed then gone")
         rule.onNodeWithContentDescription("Back").performClick()
@@ -108,6 +110,15 @@ class NotesFlowTest {
         waitFor { File(root, "Shopping.md").readText() == "- [x] Milk\n- [x] Eggs\n" }
     }
 
+    @Test fun tickingABoxOnACardChangesTheFileWithoutOpeningIt() {
+        vault.create("", "Shopping", "- [ ] Milk\n- [x] Eggs\n")
+        refresh()
+        waitText("Milk")
+        rule.onNodeWithText("Milk").performClick()
+        waitFor { File(root, "Shopping.md").readText() == "- [x] Milk\n- [x] Eggs\n" }
+        waitText("2 of 2 done")
+    }
+
     @Test fun deletingGoesToTrashAndCanComeBack() {
         vault.create("Sub", "Gone", "still here")
         refresh()
@@ -128,7 +139,8 @@ class NotesFlowTest {
         waitText("Boats")
         rule.onNodeWithText("Boats").performClick()
         waitText("Sails")
-        rule.onNodeWithContentDescription("New note").performClick()
+        rule.onNodeWithContentDescription("New").performClick()
+        rule.onNodeWithText("New note").performClick()
         waitDescription("Note text")
         assertTrue(File(root, "Boats/Untitled.md").exists())
     }

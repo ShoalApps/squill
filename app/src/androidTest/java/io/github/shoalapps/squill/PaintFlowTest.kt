@@ -61,7 +61,7 @@ class PaintFlowTest {
     private fun canvas() = rule.onNode(hasContentDescription("Painting canvas", substring = true))
     private fun open(advanced: Boolean = false) {
         if (advanced) context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString("paint-mode", "ADVANCED").commit()
-        rule.onNodeWithContentDescription("New checklist, drawing, painting or presentation").performClick()
+        rule.onNodeWithContentDescription("New").performClick()
         rule.onNodeWithText("New painting").performClick()
         rule.waitUntilExactlyOneExists(hasContentDescription("Painting canvas", substring = true), 15000)
         rule.waitForIdle()
