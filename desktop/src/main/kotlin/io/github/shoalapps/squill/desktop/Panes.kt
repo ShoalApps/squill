@@ -137,7 +137,8 @@ fun MarkdownPane(text: String, actions: ReadActions, known: (String) -> Boolean,
                     is Block.Rule -> HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     is Block.Embed -> {
                         val s = actions.sketch(b.target)
-                        val bytes = if (s == null) actions.painting(b.target) else null
+                        // Read once for each change to the folder, not on every keystroke in the note.
+                        val bytes = remember(b.target, actions, s == null) { if (s == null) actions.painting(b.target) else null }
                         val picture = remember(bytes) { bytes?.let(::paintingPicture) }
                         if (picture != null) androidx.compose.foundation.Image(picture, b.target, Modifier.fillMaxWidth().heightIn(max = 360.dp))
                         else if (s == null) Text("Missing drawing: ${b.target}", color = c.error, style = type.bodyMedium)

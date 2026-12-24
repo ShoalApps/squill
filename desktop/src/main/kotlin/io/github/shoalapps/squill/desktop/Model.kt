@@ -5,15 +5,18 @@ import io.github.shoalapps.squill.reminders.ReminderStore
 
 import io.github.shoalapps.squill.notes.Deck
 import io.github.shoalapps.squill.notes.DeckInfo
+import io.github.shoalapps.squill.notes.Docx
 import io.github.shoalapps.squill.notes.Library
 import io.github.shoalapps.squill.notes.Links
 import io.github.shoalapps.squill.notes.LockedNotes
 import io.github.shoalapps.squill.notes.Markdown
 import io.github.shoalapps.squill.notes.Note
+import io.github.shoalapps.squill.notes.NoteDrafts
 import io.github.shoalapps.squill.notes.NoteInfo
 import io.github.shoalapps.squill.notes.NoteHistory
 import io.github.shoalapps.squill.notes.NoteFile
 import io.github.shoalapps.squill.notes.PasswordKey
+import io.github.shoalapps.squill.notes.Pptx
 import io.github.shoalapps.squill.notes.Sketch
 import io.github.shoalapps.squill.notes.SketchInfo
 import io.github.shoalapps.squill.notes.Vault
@@ -26,9 +29,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
+import java.io.OutputStream
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import java.time.LocalDate
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 
 /** A painting on disk; its picture is decoded when shown. */
@@ -64,6 +70,25 @@ class Model(val root: File, private val hosting: Boolean = true, private val dev
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem.asStateFlow()
     fun clearProblem() { _problem.value = null }
+    fun warn(message: String) { _problem.value = message }
+    private val _notice = MutableStateFlow<String?>(null)
+    /** Something worth knowing that doesn't need to stop anyone. */
+    val notice: StateFlow<String?> = _notice.asStateFlow()
+    fun clearNotice() { _notice.value = null }
+
+    private val drafts = NoteDrafts(vault)
+    /** A drawing, painting or presentation whose save failed, and how its file looked at the time. */
+    private class Held(val stamp: Pair<Long, Long>?, val write: () -> Unit)
+    private val held = LinkedHashMap<String, Held>()
+    private val _unsaved = MutableStateFlow<Set<String>>(emptySet())
+    /** Files whose last save didn't work. What was in them is still held here, and tried again. */
+    val unsaved: StateFlow<Set<String>> = _unsaved.asStateFlow()
+    private val _waiting = MutableStateFlow<Set<String>>(emptySet())
+    /** Notes with words still on their way to the disk. */
+    val waiting: StateFlow<Set<String>> = _waiting.asStateFlow()
+    private fun publishWaiting() = synchronized(drafts) { _waiting.value = drafts.waiting() }
+    /** Every word that isn't on disk, for saving somewhere else by hand. */
+    fun unsavedText(): String = drafts.waiting().mapNotNull { path -> drafts.pending(path)?.let { titleOf(path) + "\n\n" + it } }.joinToString("\n\n\n")
 
     private var known = HashMap<String, NoteInfo>()
     private var knownSketches = HashMap<String, SketchInfo>()
@@ -78,7 +103,12 @@ class Model(val root: File, private val hosting: Boolean = true, private val dev
     val encrypted: StateFlow<Boolean> = _encrypted.asStateFlow()
 
     fun start() {
-        worker.scheduleWithFixedDelay({ runCatching { if (!_needsUnlock.value) reloadIfChanged() } }, 2, 2, TimeUnit.SECONDS)
+        worker.scheduleWithFixedDelay({
+            if (!_needsUnlock.value) {
+                runCatching { reloadIfChanged() }
+                drafts.waiting().forEach(::writeDraft)
+            }
+        }, 2, 2, TimeUnit.SECONDS)
         if (!_needsUnlock.value) open()
     }
 
@@ -105,11 +135,12 @@ class Model(val root: File, private val hosting: Boolean = true, private val dev
         runCatching { vault.finishSealing() }
         _needsUnlock.value = false
         open()
+        if (_unsaved.value.isNotEmpty()) retrySaves()
     }
 
-    /** Forgets the key and everything read with it, and stops devices connecting. */
-    fun lockNow() {
-        if (!keyFile.exists()) return
+    /** Forgets the key and everything read with it, and stops devices connecting. Saves already asked for go first. */
+    fun lockNow(onDone: () -> Unit = {}) {
+        if (!keyFile.exists()) { onDone(); return }
         worker.execute {
             synchronized(lock) {
                 runCatching { server?.close() }
@@ -121,6 +152,7 @@ class Model(val root: File, private val hosting: Boolean = true, private val dev
                 _reminders.value = emptyList()
                 _needsUnlock.value = true
             }
+            javax.swing.SwingUtilities.invokeLater(onDone)
         }
     }
 
@@ -152,8 +184,17 @@ class Model(val root: File, private val hosting: Boolean = true, private val dev
         worker.shutdown()
     }
 
+    private var remindersFailed = false
+
+    /** Reminders that can't be read mustn't take the notes down with them. */
+    private fun readReminders() {
+        runCatching { reminderStore.items() }
+            .onSuccess { _reminders.value = it; remindersFailed = false }
+            .onFailure { if (!remindersFailed) _problem.value = "Your reminders couldn't be read: ${it.message}"; remindersFailed = true }
+    }
+
     private fun reloadIfChanged() {
-        _reminders.value = reminderStore.items()
+        readReminders()
         val stats = vault.stats()
         val stamp = stats.fold(stats.size.toLong()) { h, s -> h * 31 + s.path.hashCode() + s.modified + s.size }
         if (stamp != lastStamp) reloadNow()
@@ -161,7 +202,8 @@ class Model(val root: File, private val hosting: Boolean = true, private val dev
 
     /** Re-reads only what's changed. */
     fun reloadNow() = synchronized(lock) {
-        _reminders.value = reminderStore.items()
+        readReminders()
+        var missed = false
         val stats = vault.stats()
         lastStamp = stats.fold(stats.size.toLong()) { h, s -> h * 31 + s.path.hashCode() + s.modified + s.size }
         val notes = HashMap<String, NoteInfo>(stats.size * 2)
@@ -185,22 +227,72 @@ class Model(val root: File, private val hosting: Boolean = true, private val dev
                 else -> {
                     val old = known[s.path]
                     if (old != null && old.note.modified == s.modified && old.size == s.size) notes[s.path] = old
-                    else runCatching {
-                        val note = vault.read(s.path)
-                        val (links, tags) = Links.scan(note.body)
-                        val (done, tasks) = Markdown.taskCount(note.body)
-                        notes[s.path] = NoteInfo(note, links, tags, Markdown.excerpt(note.body), done, tasks, s.size)
+                    else runCatching { notes[s.path] = describe(vault.read(s.path), s.size) }.onFailure {
+                        // Another program may have it open just now. It hasn't gone, so it stays and is read again soon.
+                        missed = true
+                        if (old != null) notes[s.path] = old
                     }
                 }
             }
         }
+        if (missed) lastStamp = 0L
         known = notes; knownSketches = sketches; knownDecks = decks
-        _library.value = Library(notes.values.toList(), vault.folders(), vault.trashed(), sketches.values.toList(), decks.values.toList())
+        val trash = runCatching { vault.trashed() }.getOrElse { _library.value.trash }
+        _library.value = Library(notes.values.toList(), vault.folders(), trash, sketches.values.toList(), decks.values.toList())
         _paintings.value = paintings.sortedByDescending { it.modified }
     }
 
+    private fun describe(note: Note, size: Long): NoteInfo {
+        val (links, tags) = Links.scan(note.body)
+        val (done, tasks) = Markdown.taskCount(note.body)
+        return NoteInfo(note, links, tags, Markdown.excerpt(note.body), done, tasks, size)
+    }
+
+    /** After [stop] there's no worker left, but the last words of an editor still have to go somewhere. */
+    private fun queue(block: () -> Unit) {
+        try { worker.execute(block) } catch (_: RejectedExecutionException) { block() }
+    }
+
+    /**
+     * Saves a note's text soon, on the file thread. [base] is the text it was typed over: if the file
+     * says something else by now, both versions are kept. The words are held until they're on disk.
+     */
+    fun saveText(path: String, base: String, body: String) {
+        drafts.put(path, base, body)
+        publishWaiting()
+        queue { writeDraft(path) }
+    }
+
+    /** Text typed into a note that hasn't reached the disk yet. */
+    fun pendingText(path: String): String? = drafts.pending(path)
+
+    private fun writeDraft(path: String) {
+        runCatching { synchronized(lock) { drafts.write(path, ::show) } }
+            .onSuccess { _unsaved.value = _unsaved.value - path }
+            .onFailure {
+                // Said once, not every two seconds while it keeps being tried.
+                if (path !in _unsaved.value) _problem.value = "\"${titleOf(path)}\" couldn't be saved: ${it.message}. Your words are still here, and Squill will keep trying."
+                _unsaved.value = _unsaved.value + path
+            }
+        publishWaiting()
+    }
+
+    /** Puts what was just written in the library straight away, so opening the note again can't show old words. */
+    private fun show(outcome: NoteDrafts.Outcome) {
+        val written = when (outcome) {
+            is NoteDrafts.Outcome.Saved -> listOf(outcome.note)
+            is NoteDrafts.Outcome.KeptBoth -> listOf(outcome.note, outcome.other).also { _notice.value = "\"${outcome.note.title}\" was changed somewhere else too. That version is in \"${outcome.other.title}\"." }
+            is NoteDrafts.Outcome.Recovered -> listOf(outcome.note).also { _notice.value = "The note you were writing was deleted somewhere else, so your words are in \"${outcome.note.title}\"." }
+            NoteDrafts.Outcome.Dropped, NoteDrafts.Outcome.Nothing -> return
+        }
+        written.forEach { known[it.path] = describe(it, vault.file(it.path).length()) }
+        _library.value = _library.value.copy(notes = known.values.toList())
+    }
+
+    private fun titleOf(path: String) = path.substringAfterLast('/').substringBeforeLast('.')
+
     private fun <T> act(onDone: (T) -> Unit = {}, onFailed: () -> Unit = {}, block: () -> T) {
-        worker.execute {
+        queue {
             runCatching { synchronized(lock) { block() } }.onSuccess {
                 runCatching { reloadNow() }
                 javax.swing.SwingUtilities.invokeLater { onDone(it) }
@@ -208,7 +300,36 @@ class Model(val root: File, private val hosting: Boolean = true, private val dev
         }
     }
 
-    fun create(folder: String, name: String, body: String = "", onDone: (Note) -> Unit = {}) = act(onDone) { vault.create(folder, name, body) }
+    fun create(folder: String, name: String, body: String = "", onDone: (Note) -> Unit = {}) = act(onDone) { vault.create(folder, name, body).also { drafts.appeared(it.path) } }
+
+    /** Today's note, made if it isn't there yet. The phone keeps its own in the same place. */
+    fun today(onDone: (Note) -> Unit) = act(onDone) {
+        val name = LocalDate.now().toString()
+        if (vault.exists("Daily/$name.md")) vault.read("Daily/$name.md") else vault.create("Daily", name).also { drafts.appeared(it.path) }
+    }
+
+    /** Brings in a Word, PowerPoint, Markdown or text file, and says where it went. */
+    fun importFile(folder: String, file: File, onDone: (String) -> Unit) = act(onDone) {
+        val name = file.nameWithoutExtension
+        try {
+            when (file.extension.lowercase()) {
+                "docx" -> vault.create(folder, name, file.inputStream().use { Docx.import(it) }).path
+                "pptx" -> vault.createDeck(folder, name, file.inputStream().use { Pptx.import(it) })
+                "md", "markdown" -> file.readBytes().let { bytes -> vault.createFile(folder, name, "md") { it.write(bytes) } }
+                "txt" -> vault.create(folder, name, file.readText()).path
+                else -> throw VaultException("Squill can bring in Word, PowerPoint, Markdown and text files")
+            }.also { drafts.appeared(it) }
+        } catch (e: VaultException) { throw e } catch (e: Exception) { throw VaultException("${file.name} couldn't be read, so nothing was brought in: ${e.message}") }
+    }
+
+    /** Writes a copy for another program. It's made in full first, so a failure can't leave half a file. */
+    fun exportTo(file: File, write: (OutputStream) -> Unit) = background({ result ->
+        result.onSuccess { _notice.value = "Saved ${file.name}" }.onFailure { _problem.value = "${file.name} couldn't be saved: ${it.message}" }
+    }) {
+        val bytes = java.io.ByteArrayOutputStream().also(write).toByteArray()
+        file.writeBytes(bytes)
+    }
+
     fun noteVersions(path: String, onDone: (List<NoteHistory.Version>) -> Unit) = background({ result ->
         result.onFailure { _problem.value = "Couldn't read version history" }
         onDone(result.getOrDefault(emptyList()))
@@ -221,11 +342,15 @@ class Model(val root: File, private val hosting: Boolean = true, private val dev
         act(onDone) { vault.history.restore(path, version) }
 
     fun createFolder(parent: String, name: String) = act<Any> { vault.createFolder(parent, name) }
-    fun move(path: String, folder: String, name: String, onDone: (Note) -> Unit = {}) = act(onDone) { vault.move(path, folder, name) }
-    fun trash(path: String, onDone: () -> Unit = {}) = act<Unit>({ onDone() }) { vault.trash(path) }
-    fun restore(path: String) = act<Any> { vault.restore(path) }
+    fun move(path: String, folder: String, name: String, onDone: (Note) -> Unit = {}) = act(onDone) { vault.move(path, folder, name).also { drafts.moved(path, it.path) } }
+    fun trash(path: String, onDone: () -> Unit = {}) = act<Unit>({ onDone() }) { vault.trash(path); drafts.deleted(path) }
+    fun restore(path: String, onDone: (String) -> Unit = {}) = act(onDone) { vault.restore(path).path.also { drafts.appeared(it) } }
+    fun deleteForever(path: String) = act<Unit> { vault.deleteForever(path) }
+    fun emptyTrash() = act<Unit> { vault.emptyTrash() }
 
-    /** Saved before this returns, so nothing typed is lost when the window closes. Skipped if the note has gone. */
+    /** Only the pin changes: the text and colour are whatever's on disk by then. */
+    fun setPinned(path: String, pinned: Boolean) = act<Unit> { val note = vault.read(path); vault.save(path, note.body, pinned, note.colour) }
+
     /** Adds a link from one note to another, and says whether that changed anything. */
     fun linkNotes(fromPath: String, target: String, onDone: (Boolean) -> Unit = {}) = act(onDone) {
         val note = vault.read(fromPath)
@@ -246,16 +371,50 @@ class Model(val root: File, private val hosting: Boolean = true, private val dev
 
     private fun saving(block: () -> Unit) = act<Unit>(onFailed = { _saveFailures.value++ }) { block() }
 
+    private fun stamp(path: String): Pair<Long, Long>? = vault.file(path).takeIf { it.exists() }?.let { it.lastModified() to it.length() }
+
+    /**
+     * Runs a save, holding on to it if it fails. [seen] is how the file looked when it was last read:
+     * a version that has arrived since, too recently for the editor to know, is kept beside this one.
+     */
+    private fun keeping(path: String, seen: Pair<Long, Long>?, write: () -> Unit) {
+        val now = stamp(path)
+        try {
+            if (seen != null && now != null && now != seen) {
+                val (folder, name) = besideIt(path)
+                val theirs = vault.readBytes(path)
+                val other = vault.createFile(folder, name, path.substringAfterLast('.')) { it.write(theirs) }
+                _notice.value = "\"${titleOf(path)}\" was changed somewhere else too. That version is in \"${titleOf(other)}\"."
+            }
+            write()
+            held.remove(path)
+            _unsaved.value = _unsaved.value - path
+        } catch (e: Exception) {
+            held[path] = Held(stamp(path), write)
+            _unsaved.value = _unsaved.value + path
+            throw e
+        }
+    }
+
+    private fun seenPainting(path: String) = _paintings.value.firstOrNull { it.path == path }?.let { it.modified to it.size }
+
+    /** Tries everything that hasn't reached the disk again. */
+    fun retrySaves() = queue {
+        drafts.waiting().forEach(::writeDraft)
+        synchronized(lock) { held.toMap().forEach { (path, h) -> runCatching { keeping(path, h.stamp, h.write) } } }
+        runCatching { reloadNow() }
+    }
+
     /** Queued immediately on leaving; the painting worker supplies the final snapshot. */
     fun savePaintingOnLeave(path: String, snapshot: () -> PaintingCopy?) = saving {
-        snapshot()?.let { copy -> if (vault.exists(path)) vault.writeFile(path) { OraFile.save(copy, it) } }
+        snapshot()?.let { copy -> keeping(path, seenPainting(path)) { if (vault.exists(path)) vault.writeFile(path) { OraFile.save(copy, it) } } }
     }
 
     /** Runs after the editor's final writes, without blocking the window. */
-    fun afterSaves(onDone: () -> Unit) { worker.execute { javax.swing.SwingUtilities.invokeLater(onDone) } }
+    fun afterSaves(onDone: () -> Unit) { queue { javax.swing.SwingUtilities.invokeLater(onDone) } }
 
     fun savePainting(path: String, copy: PaintingCopy) = saving {
-        if (vault.exists(path)) vault.writeFile(path) { OraFile.save(copy, it) }
+        keeping(path, seenPainting(path)) { if (vault.exists(path)) vault.writeFile(path) { OraFile.save(copy, it) } }
     }
 
     fun keepOtherPainting(path: String, copy: PaintingCopy) = act<Unit> {
@@ -263,7 +422,9 @@ class Model(val root: File, private val hosting: Boolean = true, private val dev
         vault.createFile(folder, name, "ora") { output -> copy.originalBytes?.let { output.write(it) } ?: OraFile.save(copy, output) }
     }
 
-    fun saveSketch(path: String, sketch: Sketch) = saving { if (vault.exists(path)) vault.saveSketch(path, sketch) }
+    fun saveSketch(path: String, sketch: Sketch) = saving {
+        keeping(path, knownSketches[path]?.let { it.modified to it.size }) { if (vault.exists(path)) vault.saveSketch(path, sketch) }
+    }
 
     private fun besideIt(path: String) = path.substringBeforeLast('/', "") to path.substringAfterLast('/').substringBeforeLast('.') + " (from another device)"
 
@@ -272,13 +433,17 @@ class Model(val root: File, private val hosting: Boolean = true, private val dev
 
     fun keepOtherDeck(path: String, deck: Deck) = act<Unit> { val (folder, name) = besideIt(path); vault.createDeck(folder, name, deck) }
 
-    fun saveDeck(path: String, deck: Deck) = saving { if (vault.exists(path)) vault.saveDeck(path, deck) }
+    fun saveDeck(path: String, deck: Deck) = saving {
+        keeping(path, knownDecks[path]?.let { it.modified to it.size }) { if (vault.exists(path)) vault.saveDeck(path, deck) }
+    }
 
+    /** Saved before this returns, over whatever's there. Skipped if the note has gone. */
     fun saveNow(path: String, body: String, pinned: Boolean, colour: String?) {
         synchronized(lock) { if (vault.exists(path)) vault.save(path, body, pinned, colour) }
     }
 
     fun beginPairing() {
+        if (hosting && server == null) { _problem.value = "Devices can't connect just now, because sync couldn't start. Close any other copy of Squill, then open this one again."; return }
         val code = SyncCrypto.pairingCode()
         server?.allowPairing(code)
         _pairingCode.value = code
