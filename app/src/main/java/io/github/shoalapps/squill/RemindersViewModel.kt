@@ -13,6 +13,11 @@ class RemindersViewModel(app: Application) : AndroidViewModel(app) {
     private val _items = MutableStateFlow(Store.load(app))
     val items: StateFlow<List<Reminder>> = _items.asStateFlow()
 
+    private val _now = MutableStateFlow(System.currentTimeMillis())
+    /** The time the list is laid out for, so yesterday's Tomorrow doesn't linger under that heading. */
+    val now: StateFlow<Long> = _now.asStateFlow()
+    fun tick() { _now.value = System.currentTimeMillis() }
+
     private val _notificationsOn = MutableStateFlow(true)
     /** Without notifications a reminder can't ring at all, so the screen warns about it. */
     val notificationsOn: StateFlow<Boolean> = _notificationsOn.asStateFlow()
@@ -25,12 +30,13 @@ class RemindersViewModel(app: Application) : AndroidViewModel(app) {
     fun closeJot() { _jot.value = null }
 
     init {
-        viewModelScope.launch { Store.changes.collect { _items.value = Store.load(getApplication()) } }
+        viewModelScope.launch { Store.changes.collect { tick(); _items.value = Store.load(getApplication()) } }
     }
 
     /** Pick up changes made while the app was in the background. */
     fun refresh() {
         val app = getApplication<Application>()
+        tick()
         _items.value = Store.load(app)
         _notificationsOn.value = NotificationManagerCompat.from(app).areNotificationsEnabled()
     }
@@ -42,7 +48,14 @@ class RemindersViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleDone(reminder: Reminder) {
         NotificationManagerCompat.from(getApplication<Application>()).cancel(reminder.id.toInt())
-        save(reminder.copy(done = !reminder.done, snoozedUntil = 0))
+        change(reminder.id) { it.copy(done = !reminder.done, snoozedUntil = 0) }
+    }
+
+    /** Puts back what ticking [before] changed, keeping any edit that arrived since. */
+    fun undoToggle(before: Reminder) = change(before.id) { it.copy(done = before.done, snoozedUntil = before.snoozedUntil) }
+
+    private fun change(id: Long, edit: (Reminder) -> Reminder) {
+        Store.update(getApplication()) { list -> list.map { if (it.id == id) edit(it) else it } }
     }
 
     /** Removes everything ticked off, and returns it so it can be put back. */
