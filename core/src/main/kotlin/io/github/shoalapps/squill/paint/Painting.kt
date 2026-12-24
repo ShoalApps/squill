@@ -26,11 +26,8 @@ private class NodeState(val node: Node) {
     fun arrays(): List<IntArray> = pixels?.let { listOf(it) } ?: children.orEmpty().flatMap { it.arrays() }
 }
 private sealed interface Step {
-    val bytes: Long
-    class Pixels(val layer: Layer, val rect: Rect, var data: IntArray) : Step { override val bytes get() = data.size * 4L }
-    class Whole(val width: Int, val height: Int, val state: NodeState, val active: Long, val selection: ByteArray?, var assistants: List<Assistant>? = null) : Step {
-        override val bytes get() = state.arrays().distinct().sumOf { it.size * 4L } + (selection?.size?.toLong() ?: 0L)
-    }
+    class Pixels(val layer: Layer, val rect: Rect, var data: IntArray) : Step
+    class Whole(val width: Int, val height: Int, val state: NodeState, val active: Long, val selection: ByteArray?, var assistants: List<Assistant>? = null) : Step
 }
 
 class Painting(var width: Int, var height: Int, var background: Int = 0xFFFFFFFF.toInt()) {
@@ -104,15 +101,49 @@ class Painting(var width: Int, var height: Int, var background: Int = 0xFFFFFFFF
     private fun guidesMove() { (undo.lastOrNull() as? Step.Whole)?.assistants = assistants }
     private fun push(step: Step) {
         undo.addLast(step); redo.clear()
-        var total = undo.sumOf { it.bytes }
-        while (total > LIMIT && undo.size > 1) total -= undo.removeFirst().bytes
+        trim()
     }
-    /** Structural changes retain node identities and pixel references; replace arrays before editing them. */
+    /**
+     * Lets go of the oldest steps beyond [LIMIT]. Steps mostly share their pixels with each other and with the
+     * painting itself, so only what each one alone keeps alive counts, or a few big layers would leave no undo at all.
+     */
+    private fun trim() {
+        val counted = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Any, Boolean>())
+        layers.forEach { counted.add(it.pixels) }
+        selection?.let { counted.add(it) }
+        var total = 0L
+        var keep = 0
+        for (step in undo.asReversed()) {
+            total += when (step) {
+                is Step.Pixels -> step.data.size * 4L
+                is Step.Whole -> step.state.arrays().sumOf { if (counted.add(it)) it.size * 4L else 0L } + (step.selection?.takeIf { counted.add(it) }?.size ?: 0)
+            }
+            if (keep >= MAX_STEPS || (total > LIMIT && keep > 0)) break
+            keep++
+        }
+        while (undo.size > maxOf(keep, 1)) undo.removeFirst()
+    }
+    /**
+     * Structural changes retain node identities and pixel references; replace arrays before editing them.
+     * One that fails part way, as when memory runs out, is put back, or autosave would keep half a change.
+     */
     fun change(block: () -> Unit) {
         if (changing) { block(); return }
-        push(capture()); changing = true
-        try { block() } finally { changing = false }
+        val step = capture(); val guides = assistants
+        push(step); changing = true
+        try { block() } catch (e: Throwable) {
+            if (undo.lastOrNull() === step) undo.removeLast()
+            restore(step); assistants = guides
+            throw e
+        } finally { changing = false }
+        trim()
     }
+    private fun restore(step: Step.Whole) { width = step.width; height = step.height; step.state.restore(); activeId = step.active; selection = step.selection }
+    /**
+     * Gives [layer] its own pixels to draw on and returns the ones it had. Saves and undo steps share arrays with
+     * the painting instead of copying every layer, so nothing may draw on an array that's already been handed out.
+     */
+    fun detach(layer: Layer): IntArray { val before = layer.pixels; layer.pixels = before.copyOf(); return before }
     fun recordPixels(layer: Layer, rect: Rect, before: IntArray) {
         if (rect.isEmpty) return
         val data = IntArray(rect.width * rect.height)
@@ -122,6 +153,7 @@ class Painting(var width: Int, var height: Int, var background: Int = 0xFFFFFFFF
     private fun applyStep(step: Step): Step = when (step) {
         is Step.Pixels -> {
             val back = IntArray(step.data.size); val r = step.rect
+            detach(step.layer)
             for (y in 0 until r.height) {
                 val at = (r.top + y) * width + r.left
                 System.arraycopy(step.layer.pixels, at, back, y * r.width, r.width)
@@ -129,12 +161,13 @@ class Painting(var width: Int, var height: Int, var background: Int = 0xFFFFFFFF
             }
             Step.Pixels(step.layer, r, back)
         }
-        is Step.Whole -> { val back = capture(); width = step.width; height = step.height; step.state.restore(); activeId = step.active; selection = step.selection; step.assistants?.let { back.assistants = assistants; assistants = it }; back }
+        is Step.Whole -> { val back = capture(); restore(step); step.assistants?.let { back.assistants = assistants; assistants = it }; back }
     }
-    fun undo(): Boolean { val s = undo.removeLastOrNull() ?: return false; redo.addLast(applyStep(s)); return true }
-    fun redo(): Boolean { val s = redo.removeLastOrNull() ?: return false; undo.addLast(applyStep(s)); return true }
+    // Applied before it's taken off, so running out of memory doesn't lose the step.
+    fun undo(): Boolean { val s = undo.lastOrNull() ?: return false; redo.addLast(applyStep(s)); undo.removeLast(); return true }
+    fun redo(): Boolean { val s = redo.lastOrNull() ?: return false; undo.addLast(applyStep(s)); redo.removeLast(); return true }
 
-    fun render(rect: Rect, out: IntArray) {
+    fun render(rect: Rect, out: IntArray, background: Int = this.background) {
         val r = rect.clip(width, height); if (r.isEmpty) return
         for (y in r.top until r.bottom) java.util.Arrays.fill(out, y * width + r.left, y * width + r.right, background)
         compose(root.children, out, 0, width, r)
@@ -183,7 +216,8 @@ class Painting(var width: Int, var height: Int, var background: Int = 0xFFFFFFFF
             }
         }
     }
-    fun flattened(): IntArray = IntArray(width * height).also { render(Rect(0, 0, width, height), it) }
+    /** The whole picture as one layer. [transparent] leaves out the paper, for a picture that sits on anything. */
+    fun flattened(transparent: Boolean = false): IntArray = IntArray(width * height).also { render(Rect(0, 0, width, height), it, if (transparent) 0 else background) }
     /** Hidden layers aren't merged: nothing could keep how the picture looks and also keep their pixels. */
     val canMergeDown: Boolean get() { val a = activeNode; val siblings = parentOf(a)?.children ?: return false; val under = siblings.getOrNull(siblings.indexOf(a) - 1); return a is Layer && under is Layer && a.visible && under.visible }
     fun mergeDown() {
@@ -315,6 +349,7 @@ class Painting(var width: Int, var height: Int, var background: Int = 0xFFFFFFFF
     companion object {
         /** Undo keeps this much, and lets go of the oldest beyond it. */
         const val LIMIT = 192L * 1024 * 1024
+        const val MAX_STEPS = 300
         const val MAX_SIDE = 4096
         const val MAX_LAYERS = 40
         const val MAX_GROUP_DEPTH = 8
