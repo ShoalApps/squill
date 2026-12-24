@@ -268,8 +268,9 @@ object SyncProtocol {
                     val list = synchronized(lock) { Manifest(vault).scan() }
                     peers.saveBase(peer.id, list.mapValues { it.value.hash })
                     peers.save(peer.copy(lastSync = System.currentTimeMillis()))
-                    ch.reply()
+                    // Before the answer, so the other device never finishes ahead of this one.
                     onChange()
+                    ch.reply()
                 }
                 else -> throw SyncException("Unknown request")
             }
