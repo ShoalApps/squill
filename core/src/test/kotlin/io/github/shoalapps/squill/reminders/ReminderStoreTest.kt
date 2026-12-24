@@ -88,6 +88,23 @@ class ReminderStoreTest {
         assertEquals("New", restored.single { it.syncId == "a" }.title)
     }
 
+    @Test fun aRingDoesNotUndoWhatSomebodyChangedElsewhereBeforeIt() {
+        val daily = r.copy(repeat = io.github.shoalapps.squill.Repeat.DAILY)
+        val phone = ReminderStore(File(dir.root, "phone.json")) { "phone" }
+        phone.update(1000) { listOf(daily) }
+        // Deleted, or renamed, on the computer at 2000. The phone rings at 3000, before they next sync.
+        phone.update(3000) { it.map { r -> r.rang(3000) } }
+        assertEquals(3000L, phone.items().single().rungAt)
+        val renamed = ReminderEntry("tea", daily.copy(title = "Coffee"), 2000, "desk")
+        assertEquals("Coffee", ReminderMerge.merge(phone.entries(), listOf(renamed)).single().reminder!!.title)
+        assertNull(ReminderMerge.merge(phone.entries(), listOf(renamed.copy(reminder = null))).single().reminder)
+        // It still outranks the copy that rang, or the same alarm could go off twice.
+        assertEquals(3000L, ReminderMerge.merge(phone.entries(), listOf(ReminderEntry("tea", daily, 1000, "phone"))).single().reminder!!.rungAt)
+        // Done and Snooze are somebody's choice, so they count from when they were pressed.
+        phone.update(4000) { it.map { r -> r.copy(snoozedUntil = 9000) } }
+        assertEquals(4000L, phone.entries().single().edited)
+    }
+
     @Test fun hiddenDataConvertsWithTheVaultAndLockedWritesKeepItSafe() {
         val v = Vault(dir.newFolder())
         val store = ReminderStore(v)

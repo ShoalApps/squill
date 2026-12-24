@@ -32,7 +32,7 @@ class NoteHistory(
         val dir = folder(path)
         val now = clock()
         val newest = versions(dir).maxOfOrNull { time(it) }
-        if (!force && newest != null && now - newest < interval) return
+        if (!force && newest != null && now - newest in 0 until interval) return
         prune()
         dir.mkdirs()
         // Restores and sync can make several copies in the same millisecond. Keep their order.

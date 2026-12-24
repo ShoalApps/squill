@@ -5,6 +5,7 @@ package io.github.shoalapps.squill
 import android.content.Intent
 import android.provider.Settings
 import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -25,7 +26,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings as SettingsIcon
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -44,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -54,6 +58,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +75,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Date
@@ -90,10 +96,13 @@ fun SquillScreen(vm: RemindersViewModel, onSettings: () -> Unit) {
     val scope = rememberCoroutineScope()
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     // A repeating reminder is shown at its next ring, not the day it was first set.
-    val now = System.currentTimeMillis()
-    fun shownAt(r: Reminder) = if (r.done) r.whenMillis else r.nextAfter(now) ?: r.whenMillis
-    val sections = items.filter { !it.done }.sortedBy { shownAt(it) }.groupBy { it.section(now) }
-    val finished = items.filter { it.done }.sortedByDescending { it.whenMillis }
+    val now by vm.now.collectAsState()
+    LaunchedEffect(Unit) { while (true) { delay(60_000L - System.currentTimeMillis() % 60_000L); vm.tick() } }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val found = if (query.isBlank()) items else items.filter { it.matches(query) }
+    val sections = found.filter { !it.done }.sortedBy { it.shownAt(now) }.groupBy { it.section(now) }
+    val finished = found.filter { it.done }.sortedByDescending { it.whenMillis }
     val context = LocalContext.current
     val delete = { r: Reminder ->
         vm.delete(r)
@@ -103,6 +112,16 @@ fun SquillScreen(vm: RemindersViewModel, onSettings: () -> Unit) {
         }
         Unit
     }
+    val toggle = { r: Reminder ->
+        vm.toggleDone(r)
+        scope.launch {
+            snackbars.currentSnackbarData?.dismiss()
+            val said = when { r.done -> return@launch; r.repeat == Repeat.NONE -> "Reminder done"; else -> "Done, so it won't repeat again" }
+            if (snackbars.showSnackbar(said, actionLabel = "Undo", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) vm.undoToggle(r)
+        }
+        Unit
+    }
+    if (searching) BackHandler { searching = false; query = "" }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
@@ -110,6 +129,10 @@ fun SquillScreen(vm: RemindersViewModel, onSettings: () -> Unit) {
             LargeTopAppBar(
                 title = { Text("Reminders") },
                 actions = {
+                    if (items.isNotEmpty() || searching) IconButton(onClick = { searching = !searching; query = "" }) {
+                        if (searching) Icon(Icons.Default.Close, contentDescription = "Close reminder search")
+                        else Icon(Icons.Default.Search, contentDescription = "Search reminders")
+                    }
                     IconButton(onClick = onSettings) { Icon(Icons.Default.SettingsIcon, contentDescription = "Settings") }
                 },
                 scrollBehavior = scroll,
@@ -132,6 +155,10 @@ fun SquillScreen(vm: RemindersViewModel, onSettings: () -> Unit) {
                 Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
             )
         }
+        if (searching) OutlinedTextField(
+            query, { query = it }, label = { Text("Find a reminder") }, singleLine = true,
+            modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(16.dp, 0.dp, 16.dp, 8.dp),
+        )
         if (items.isEmpty()) {
             Column(
                 Modifier.fillMaxSize().padding(32.dp),
@@ -143,6 +170,8 @@ fun SquillScreen(vm: RemindersViewModel, onSettings: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 Text("Tap Jot down to add your first reminder.", style = MaterialTheme.typography.bodyMedium)
             }
+        } else if (found.isEmpty()) {
+            Text("No reminders match.", Modifier.padding(32.dp), style = MaterialTheme.typography.bodyMedium)
         } else {
             LazyColumn(
                 Modifier.widthIn(max = 640.dp).fillMaxSize(),
@@ -153,14 +182,15 @@ fun SquillScreen(vm: RemindersViewModel, onSettings: () -> Unit) {
                     val list = sections[section].orEmpty()
                     if (list.isNotEmpty()) {
                         item(key = section.name) { Heading(section.label, overdue = section == Section.OVERDUE) }
-                        items(list, key = { it.id }) { r -> ReminderCard(r, whenText(context, shownAt(r)), vm, { editingId = r.id }, { delete(r) }) }
+                        items(list, key = { it.id }) { r -> ReminderCard(r, whenText(context, r.shownAt(now)), { toggle(r) }, { editingId = r.id }, { delete(r) }) }
                     }
                 }
                 if (finished.isNotEmpty()) {
                     item(key = "done") {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) { Heading("Done") }
-                            TextButton(onClick = {
+                            // Clears every finished one, so it isn't offered while some are out of sight.
+                            if (query.isBlank()) TextButton(onClick = {
                                 val cleared = vm.clearDone()
                                 scope.launch {
                                     snackbars.currentSnackbarData?.dismiss()
@@ -169,7 +199,7 @@ fun SquillScreen(vm: RemindersViewModel, onSettings: () -> Unit) {
                             }) { Text("Clear") }
                         }
                     }
-                    items(finished, key = { it.id }) { r -> ReminderCard(r, whenText(context, shownAt(r)), vm, { editingId = r.id }, { delete(r) }) }
+                    items(finished, key = { it.id }) { r -> ReminderCard(r, whenText(context, r.shownAt(now)), { toggle(r) }, { editingId = r.id }, { delete(r) }) }
                 }
             }
         }
@@ -207,7 +237,7 @@ private fun NotificationsOffCard(onOpenSettings: () -> Unit) {
 }
 
 @Composable
-private fun ReminderCard(r: Reminder, whenLabel: String, vm: RemindersViewModel, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun ReminderCard(r: Reminder, whenLabel: String, onToggle: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
     Card(
         onClick = onEdit,
         colors = CardDefaults.cardColors(
@@ -215,7 +245,7 @@ private fun ReminderCard(r: Reminder, whenLabel: String, vm: RemindersViewModel,
         ),
     ) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = r.done, onCheckedChange = { vm.toggleDone(r) })
+            Checkbox(checked = r.done, onCheckedChange = { onToggle() })
             Column(Modifier.weight(1f)) {
                 Text(
                     r.title,
@@ -223,7 +253,7 @@ private fun ReminderCard(r: Reminder, whenLabel: String, vm: RemindersViewModel,
                     textDecoration = if (r.done) TextDecoration.LineThrough else null,
                 )
                 if (r.note.isNotBlank()) Text(r.note, style = MaterialTheme.typography.bodyMedium)
-                val repeat = if (r.repeat == Repeat.NONE) "" else " · ${r.repeat.label}"
+                val repeat = if (r.repeat == Repeat.NONE) "" else " · ${r.repeatLabel}"
                 Text(whenLabel + repeat, style = MaterialTheme.typography.labelMedium)
             }
             IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "Delete") }
@@ -237,6 +267,9 @@ private fun EditDialog(existing: Reminder?, initialTitle: String = "", onDismiss
     var title by rememberSaveable { mutableStateOf(existing?.title ?: initialTitle) }
     var note by rememberSaveable { mutableStateOf(existing?.note ?: "") }
     var repeat by rememberSaveable { mutableStateOf(existing?.repeat ?: Repeat.NONE) }
+    var every by rememberSaveable { mutableStateOf(existing?.every ?: 1) }
+    // Only for a reminder on chosen days; empty for every other kind.
+    var days by rememberSaveable { mutableStateOf(existing?.days ?: emptyList()) }
     var millis by rememberSaveable {
         mutableStateOf(existing?.whenMillis ?: Calendar.getInstance().apply {
             add(Calendar.HOUR_OF_DAY, 1); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
@@ -245,7 +278,7 @@ private fun EditDialog(existing: Reminder?, initialTitle: String = "", onDismiss
     var pickDate by remember { mutableStateOf(false) }
     var pickTime by remember { mutableStateOf(false) }
     // A one-off set in the past would never ring, so don't let it look saved. Renaming an old one is fine.
-    val moved = existing == null || millis != existing.whenMillis || repeat != existing.repeat
+    val moved = existing == null || millis != existing.whenMillis || repeat != existing.repeat || every != existing.every || days != existing.days
     val inPast = repeat == Repeat.NONE && moved && millis <= System.currentTimeMillis()
 
     AlertDialog(
@@ -254,6 +287,15 @@ private fun EditDialog(existing: Reminder?, initialTitle: String = "", onDismiss
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(title, { title = it }, label = { Text("Reminder") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                remember(title) { spotTime(title) }?.let { seen ->
+                    AssistChip(
+                        onClick = {
+                            // Read again, as "in ten minutes" may have been typed a while ago.
+                            (spotTime(title) ?: seen).let { millis = it.whenMillis; repeat = it.repeat; every = it.custom?.every ?: 1; days = it.custom?.days ?: emptyList(); title = it.title }
+                        },
+                        label = { Text("Set for " + whenText(context, seen.whenMillis) + if (seen.repeat == Repeat.NONE) "" else " · ${seen.repeatLabel}") },
+                    )
+                }
                 OutlinedTextField(note, { note = it }, label = { Text("Note (optional)") }, modifier = Modifier.fillMaxWidth())
                 if (existing == null) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -268,8 +310,24 @@ private fun EditDialog(existing: Reminder?, initialTitle: String = "", onDismiss
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Repeat.entries.forEach { opt ->
-                        FilterChip(selected = repeat == opt, onClick = { repeat = opt }, label = { Text(opt.label) })
+                        FilterChip(selected = repeat == opt && days.isEmpty(), onClick = { if (repeat != opt) every = 1; repeat = opt; days = emptyList() }, label = { Text(opt.label) })
                     }
+                    FilterChip(
+                        selected = days.isNotEmpty(),
+                        onClick = { if (days.isEmpty()) { repeat = Repeat.DAILY; every = 1; days = listOf(dayOfWeek(millis)) } },
+                        label = { Text("Chosen days") },
+                    )
+                }
+                if (days.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DAY_NAMES.forEachIndexed { i, name ->
+                        val day = i + 1
+                        // The last one stays on, or it would never ring.
+                        FilterChip(day in days, { (if (day in days) days - day else (days + day).sorted()).let { if (it.isNotEmpty()) days = it } }, label = { Text(name) })
+                    }
+                } else if (repeat != Repeat.NONE && repeat != Repeat.WEEKDAYS) Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(enabled = every > 1, onClick = { every-- }, modifier = Modifier.semantics { contentDescription = "Repeat more often" }) { Text("−") }
+                    Text(everyLabel(repeat, every), style = MaterialTheme.typography.bodyMedium)
+                    TextButton(enabled = every < MAX_EVERY, onClick = { every++ }, modifier = Modifier.semantics { contentDescription = "Repeat less often" }) { Text("+") }
                 }
                 if (inPast) Text("That time has already passed.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
@@ -278,9 +336,10 @@ private fun EditDialog(existing: Reminder?, initialTitle: String = "", onDismiss
             TextButton(
                 enabled = title.isNotBlank() && !inPast,
                 onClick = {
+                    val custom = if (every > 1 || days.isNotEmpty()) CustomRepeat(every, days) else null
                     onSave(
-                        existing?.edited(title.trim(), note.trim(), millis, repeat)
-                            ?: Reminder(System.currentTimeMillis(), title.trim(), note.trim(), millis, repeat),
+                        existing?.edited(title.trim(), note.trim(), millis, repeat, custom)
+                            ?: Reminder(System.currentTimeMillis(), title.trim(), note.trim(), millis, repeat, custom = custom),
                     )
                 },
             ) { Text("Save") }

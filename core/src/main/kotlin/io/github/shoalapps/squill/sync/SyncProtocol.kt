@@ -345,31 +345,58 @@ object SyncProtocol {
                 val capabilities = ch.request(Request("LIST"))
                 val there = json.decodeFromString(ListSerializer(FileState.serializer()), ch.receive().toString(Charsets.UTF_8)).associateBy { it.path }
                 // The server only lists safe names, but it's still another machine's word.
-                there.keys.forEach(::checked)
+                there.keys.forEach { if (it.split('/').any { p -> p == ".." || p.isEmpty() }) checked(it) }
                 val here = synchronized(lock) { Manifest(vault).scan() }
                 val base = peers.base(peer.id)
-                val plan = SyncPlan.plan(here, there, base, skip)
+                // A stray hidden file from an older computer, or one too big to send, mustn't hold up the rest.
+                val left = skip + there.keys.filter { runCatching { checked(it) }.isFailure } +
+                    (here.values + there.values).filter { it.size > MAX_FILE }.map { it.path }
+                val plan = SyncPlan.plan(here, there, base, left)
+                // What both sides are known to hold, file by file. Not a fresh look at the end: anything typed
+                // while this ran would count as already sent, and next time the old version would replace it.
+                val agreed = HashMap(here.filter { (path, f) -> there[path]?.hash == f.hash }.mapValues { it.value.hash })
+                fun wait(path: String) { base[path]?.let { agreed[path] = it } }
+                left.forEach(::wait)
                 var pulled = 0; var pushed = 0; var trashed = 0; var conflicts = 0
                 val known = (here.keys + there.keys).toMutableSet()
                 fun get(path: String): ByteArray { ch.request(Request("GET", path)); return ch.receive() }
                 fun put(path: String, data: ByteArray) { ch.request(Request("PUT", path), data) }
-                fun write(path: String, data: ByteArray) = synchronized(lock) { vault.file(path).parentFile?.mkdirs(); vault.writeFile(path) { it.write(data) } }
+                fun write(path: String, data: ByteArray) { vault.file(path).parentFile?.mkdirs(); vault.writeFile(path) { it.write(data) } }
+                /** False if this device's copy was edited, made or deleted since the comparison: next time it's a conflict, and both are kept. */
+                fun untouched(path: String): Boolean = (if (vault.exists(path)) sha256(vault.readBytes(path)) else null) == here[path]?.hash
                 plan.forEach { a ->
                     when (a) {
-                        is SyncAction.Pull -> { write(a.path, get(a.path)); pulled++ }
-                        is SyncAction.Push -> { put(a.path, synchronized(lock) { vault.readBytes(a.path) }); pushed++ }
-                        is SyncAction.TrashHere -> { synchronized(lock) { vault.trash(a.path) }; trashed++ }
+                        is SyncAction.Pull -> {
+                            val data = get(a.path)
+                            val written = synchronized(lock) { untouched(a.path).also { if (it) write(a.path, data) } }
+                            if (written) { agreed[a.path] = sha256(data); pulled++ } else wait(a.path)
+                        }
+                        is SyncAction.Push -> {
+                            val data = synchronized(lock) { if (vault.exists(a.path)) vault.readBytes(a.path) else null }
+                            if (data != null) { put(a.path, data); agreed[a.path] = sha256(data); pushed++ } else wait(a.path)
+                        }
+                        is SyncAction.TrashHere -> {
+                            val gone = synchronized(lock) { untouched(a.path).also { if (it) vault.trash(a.path) } }
+                            if (gone) trashed++ else wait(a.path)
+                        }
                         is SyncAction.TrashThere -> { ch.request(Request("TRASH", a.path)); trashed++ }
                         is SyncAction.Conflict -> {
                             val theirs = get(a.path)
-                            val mine = synchronized(lock) { vault.readBytes(a.path) }
+                            val mine = synchronized(lock) { if (vault.exists(a.path)) vault.readBytes(a.path) else null }
+                            if (mine == null) { wait(a.path); return@forEach }
                             val loserName = if (a.hereIsNewer) peer.name else selfName
                             val copy = SyncPlan.conflictName(a.path, loserName) { it in known }
                             known += copy
                             val older = if (a.hereIsNewer) theirs else mine
                             val newer = if (a.hereIsNewer) mine else theirs
-                            write(copy, older); put(copy, older)
-                            if (a.hereIsNewer) put(a.path, newer) else write(a.path, newer)
+                            synchronized(lock) { write(copy, older) }
+                            put(copy, older)
+                            agreed[copy] = sha256(older)
+                            if (a.hereIsNewer) { put(a.path, newer); agreed[a.path] = sha256(newer) }
+                            else synchronized(lock) {
+                                val still = vault.exists(a.path) && vault.readBytes(a.path).contentEquals(mine)
+                                if (still) { write(a.path, newer); agreed[a.path] = sha256(newer) } else wait(a.path)
+                            }
                             conflicts++
                         }
                     }
@@ -383,10 +410,11 @@ object SyncProtocol {
                     if (reply.changed || merged != mine) reminderChanges = 1
                 }
                 ch.request(Request("DONE"))
-                val after = synchronized(lock) { Manifest(vault).scan() }
-                val skipped = skip.mapNotNull { p -> base[p]?.let { p to it } }.toMap()
-                peers.saveBase(peer.id, after.mapValues { it.value.hash }.filterKeys { it !in skip } + skipped)
-                peers.save(peer.copy(lastSync = System.currentTimeMillis()))
+                // Forgotten while this ran: it stays forgotten.
+                if (peers.peers().any { it.id == peer.id }) {
+                    peers.saveBase(peer.id, agreed)
+                    peers.save(peer.copy(lastSync = System.currentTimeMillis()))
+                }
                 return Result(pulled, pushed, trashed, conflicts, reminderChanges)
             }
         }

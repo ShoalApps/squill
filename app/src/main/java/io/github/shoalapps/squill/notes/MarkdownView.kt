@@ -1,6 +1,7 @@
 package io.github.shoalapps.squill.notes
 
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
@@ -22,6 +25,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,9 +57,10 @@ class MarkdownActions(
     val onTask: (Int) -> Unit,
 )
 
-/** A note in reading view. */
+/** A note in reading view. [jumpTo] is the line of a heading to scroll to. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun MarkdownView(text: String, actions: MarkdownActions, known: (String) -> Boolean, modifier: Modifier = Modifier) {
+fun MarkdownView(text: String, actions: MarkdownActions, known: (String) -> Boolean, modifier: Modifier = Modifier, jumpTo: Int? = null) {
     val blocks = remember(text) { Markdown.parse(text) }
     val type = MaterialTheme.typography
     val c = MaterialTheme.colorScheme
@@ -69,7 +74,9 @@ fun MarkdownView(text: String, actions: MarkdownActions, known: (String) -> Bool
                         3 -> type.titleMedium
                         else -> type.titleSmall
                     }
-                    Rich(block.text, style.copy(fontWeight = FontWeight.Bold), actions, known, Modifier.padding(top = if (block.level <= 2) 10.dp else 4.dp))
+                    val here = remember { BringIntoViewRequester() }
+                    LaunchedEffect(jumpTo) { if (jumpTo == block.line) here.bringIntoView() }
+                    Rich(block.text, style.copy(fontWeight = FontWeight.Bold), actions, known, Modifier.bringIntoViewRequester(here).padding(top = if (block.level <= 2) 10.dp else 4.dp))
                 }
                 is Block.Paragraph -> Rich(block.text, type.bodyLarge, actions, known)
                 is Block.Bullet -> Item(block.indent, "•", block.text, actions, known)
@@ -82,7 +89,8 @@ fun MarkdownView(text: String, actions: MarkdownActions, known: (String) -> Bool
                 is Block.Quote -> Row(Modifier.fillMaxWidth()) {
                     Box(Modifier.width(4.dp).padding(vertical = 2.dp).background(c.primary, RoundedCornerShape(2.dp)))
                     Column(Modifier.background(c.surfaceContainerLow).weight(1f).padding(12.dp, 6.dp)) {
-                        block.text.split('\n').forEach { Rich(it, type.bodyLarge.copy(fontStyle = FontStyle.Italic), actions, known) }
+                        if (block.kind != null) Rich(block.title, type.titleSmall.copy(fontWeight = FontWeight.Bold, color = c.primary), actions, known)
+                        if (block.kind == null || block.body.isNotEmpty()) block.body.split('\n').forEach { Rich(it, if (block.kind == null) type.bodyLarge.copy(fontStyle = FontStyle.Italic) else type.bodyLarge, actions, known) }
                     }
                 }
                 is Block.Code -> Text(
@@ -150,18 +158,19 @@ private fun Rich(text: String, style: TextStyle, actions: MarkdownActions, known
     val codeBackground = c.surfaceContainerHigh
     val written = c.primary
     val unwritten = c.tertiary
-    val annotated = remember(text, written, unwritten, codeBackground, known) { render(text, written, unwritten, codeBackground, actions, known) }
+    val marked = c.tertiaryContainer
+    val annotated = remember(text, written, unwritten, codeBackground, marked, known) { render(text, written, unwritten, codeBackground, marked, actions, known) }
     Text(annotated, style = style.copy(color = if (style.color == Color.Unspecified) c.onSurface else style.color), modifier = modifier)
 }
 
-private fun render(text: String, written: Color, unwritten: Color, codeBackground: Color, actions: MarkdownActions, known: (String) -> Boolean): AnnotatedString = buildAnnotatedString {
+private fun render(text: String, written: Color, unwritten: Color, codeBackground: Color, marked: Color, actions: MarkdownActions, known: (String) -> Boolean): AnnotatedString = buildAnnotatedString {
     Markdown.inlines(text).forEach { run ->
         val base = SpanStyle(
             fontWeight = if (run.bold) FontWeight.Bold else null,
             fontStyle = if (run.italic) FontStyle.Italic else null,
             textDecoration = if (run.strike) TextDecoration.LineThrough else null,
             fontFamily = if (run.code) FontFamily.Monospace else null,
-            background = if (run.code) codeBackground else Color.Unspecified,
+            background = if (run.highlight) marked else if (run.code) codeBackground else Color.Unspecified,
         )
         val note = run.note
         val tag = run.tag

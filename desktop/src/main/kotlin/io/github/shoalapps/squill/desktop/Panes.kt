@@ -120,7 +120,8 @@ fun MarkdownPane(text: String, actions: ReadActions, known: (String) -> Boolean,
                     is Block.Quote -> Row(Modifier.fillMaxWidth()) {
                         Box(Modifier.width(4.dp).heightIn(min = 24.dp).background(c.primary, RoundedCornerShape(2.dp)))
                         Column(Modifier.background(c.surfaceContainerLow).weight(1f).padding(12.dp, 6.dp)) {
-                            b.text.split('\n').forEach { Rich(it, type.bodyLarge.copy(fontStyle = FontStyle.Italic), actions, known) }
+                        if (b.kind != null) Rich(b.title, type.titleSmall.copy(fontWeight = FontWeight.Bold, color = c.primary), actions, known)
+                        if (b.kind == null || b.body.isNotEmpty()) b.body.split('\n').forEach { Rich(it, if (b.kind == null) type.bodyLarge.copy(fontStyle = FontStyle.Italic) else type.bodyLarge, actions, known) }
                         }
                     }
                     is Block.Code -> Text(b.text, style = type.bodyMedium.copy(fontFamily = FontFamily.Monospace), softWrap = false, modifier = Modifier.fillMaxWidth().background(c.surfaceContainerHigh, RoundedCornerShape(12.dp)).horizontalScroll(rememberScrollState()).padding(12.dp))
@@ -137,7 +138,8 @@ fun MarkdownPane(text: String, actions: ReadActions, known: (String) -> Boolean,
                     is Block.Rule -> HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     is Block.Embed -> {
                         val s = actions.sketch(b.target)
-                        val bytes = if (s == null) actions.painting(b.target) else null
+                        // Read once for each change to the folder, not on every keystroke in the note.
+                        val bytes = remember(b.target, actions, s == null) { if (s == null) actions.painting(b.target) else null }
                         val picture = remember(bytes) { bytes?.let(::paintingPicture) }
                         if (picture != null) androidx.compose.foundation.Image(picture, b.target, Modifier.fillMaxWidth().heightIn(max = 360.dp))
                         else if (s == null) Text("Missing drawing: ${b.target}", color = c.error, style = type.bodyMedium)
@@ -161,16 +163,17 @@ private fun Item(indent: Int, mark: String, text: String, actions: ReadActions, 
 private fun Rich(text: String, style: TextStyle, actions: ReadActions, known: (String) -> Boolean, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
     val written = c.primary; val unwritten = c.tertiary; val codeBack = c.surfaceContainerHigh
-    val annotated = remember(text, written, unwritten, codeBack) { rich(text, written, unwritten, codeBack, actions, known) }
+    val marked = c.tertiaryContainer
+    val annotated = remember(text, written, unwritten, codeBack, marked) { rich(text, written, unwritten, codeBack, marked, actions, known) }
     Text(annotated, style = style.copy(color = if (style.color == Color.Unspecified) c.onSurface else style.color), modifier = modifier)
 }
 
-private fun rich(text: String, written: Color, unwritten: Color, codeBack: Color, actions: ReadActions, known: (String) -> Boolean): AnnotatedString = buildAnnotatedString {
+private fun rich(text: String, written: Color, unwritten: Color, codeBack: Color, marked: Color, actions: ReadActions, known: (String) -> Boolean): AnnotatedString = buildAnnotatedString {
     Markdown.inlines(text).forEach { run ->
         val base = SpanStyle(
             fontWeight = if (run.bold) FontWeight.Bold else null, fontStyle = if (run.italic) FontStyle.Italic else null,
             textDecoration = if (run.strike) TextDecoration.LineThrough else null, fontFamily = if (run.code) FontFamily.Monospace else null,
-            background = if (run.code) codeBack else Color.Unspecified,
+            background = if (run.highlight) marked else if (run.code) codeBack else Color.Unspecified,
         )
         val note = run.note; val tag = run.tag; val url = run.url
         val link = when {

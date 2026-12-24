@@ -47,7 +47,11 @@ data class Deck(val slides: List<Slide> = listOf(titleSlide(1))) {
     companion object {
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
 
-        fun parse(text: String): Deck? = runCatching { json.decodeFromString(serializer(), text) }.getOrNull()?.takeIf { it.slides.isNotEmpty() }
+        fun parse(text: String): Deck? = runCatching { json.decodeFromString(serializer(), text) }.getOrNull()?.takeIf { it.slides.isNotEmpty() }?.readable()
+
+        /** Text can't be drawn at no size or less, so a damaged file gets something it can be. */
+        private fun Deck.readable() = if (slides.all { s -> s.elements.all { it.size >= 1f } }) this
+            else copy(slides = slides.map { s -> s.copy(elements = s.elements.map { if (it.size >= 1f) it else it.copy(size = 32f) }) })
 
         fun titleSlide(id: Long) = Slide(
             id,
@@ -70,7 +74,7 @@ data class Deck(val slides: List<Slide> = listOf(titleSlide(1))) {
 /** Changes to a deck, as new decks. A deck always keeps at least one slide. */
 private fun Deck.nextId(): Long = (slides.maxOfOrNull { it.id } ?: 0L) + 1
 
-fun Deck.addSlide(after: Int): Deck = copy(slides = slides.toMutableList().apply { add((after + 1).coerceIn(0, size), Deck.contentSlide(nextId())) })
+fun Deck.addSlide(after: Int): Deck = copy(slides = slides.toMutableList().apply { add((after + 1).coerceIn(0, size), SlideLayout.CONTENT.slide(nextId(), like = getOrNull(after))) })
 
 fun Deck.duplicateSlide(index: Int): Deck {
     val source = slides.getOrNull(index) ?: return this

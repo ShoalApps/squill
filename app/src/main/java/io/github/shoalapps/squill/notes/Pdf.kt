@@ -80,7 +80,7 @@ object Pdf {
                 is Block.Bullet -> place(SpannableStringBuilder("•  ").append(styled(b.text)), 11f, 14 * (b.indent + 1), 4f)
                 is Block.Numbered -> place(SpannableStringBuilder("${b.number}.  ").append(styled(b.text)), 11f, 14 * (b.indent + 1), 4f)
                 is Block.Task -> place(SpannableStringBuilder(if (b.done) "☑  " else "☐  ").append(styled(b.text)), 11f, 14 * (b.indent + 1), 4f)
-                is Block.Quote -> place(SpannableStringBuilder(styled(b.text)).also { it.setSpan(StyleSpan(Typeface.ITALIC), 0, it.length, 0) }, 11f, 16)
+                is Block.Quote -> place(SpannableStringBuilder(styled(listOf(if (b.kind == null) "" else "**${b.title}**", b.body).filter { it.isNotEmpty() }.joinToString("\n"))).also { it.setSpan(StyleSpan(Typeface.ITALIC), 0, it.length, 0) }, 11f, 16)
                 is Block.Code -> place(SpannableStringBuilder(b.text).also { it.setSpan(TypefaceSpan("monospace"), 0, it.length, 0) }, 9.5f, 8)
                 is Block.Table -> (listOf(b.header) + b.rows).forEachIndexed { i, row ->
                     place(row.joinToString("   |   ") { c -> Markdown.inlines(c).joinToString("") { it.text } }, 10f, after = 3f, bold = i == 0)

@@ -106,8 +106,8 @@ object NotionImport {
                     fingerprints[marker] = page
                     if (vault.exists(marker)) {
                         // A page deleted since the last import comes back, so its links work again.
-                        val here = vault.readText(marker)
-                        if (vault.exists(here)) {
+                        val here = runCatching { vault.readText(marker) }.getOrNull()
+                        if (here != null && runCatching { vault.exists(here) }.getOrDefault(false)) {
                             page.target = here
                             duplicates++
                         } else vault.file(marker).delete()
@@ -125,8 +125,8 @@ object NotionImport {
                 val markerName = "folder-" + digest(source.toByteArray())
                 val marker = ".notion-import/$markerName.mark"
                 if (vault.exists(marker)) {
-                    val saved = vault.readText(marker)
-                    if (vault.file(saved).isDirectory) { folders[source] = saved; return saved }
+                    val saved = runCatching { vault.readText(marker) }.getOrNull()
+                    if (saved != null && runCatching { vault.file(saved).isDirectory }.getOrDefault(false)) { folders[source] = saved; return saved }
                 }
                 val parent = folder(source.substringBeforeLast('/', ""))
                 val name = safeName(stripId(source.substringAfterLast('/')))
@@ -134,7 +134,7 @@ object NotionImport {
                 var number = 2
                 while (vault.exists(join(parent, candidate))) {
                     val suffix = " ${number++}"
-                    candidate = name.take(120 - suffix.length) + suffix
+                    candidate = shortName(name, 120 - suffix.length, 200 - suffix.length) + suffix
                 }
                 val created = vault.createFolder(parent, candidate)
                 folders[source] = created
@@ -215,7 +215,7 @@ object NotionImport {
     private fun pageId(path: String) = idSuffix.find(path.substringAfterLast('/').substringBeforeLast('.'))?.value?.trim()?.lowercase(Locale.ROOT)
     private fun identity(path: String) = pageId(path) ?: path
     private fun safeName(name: String) = name.replace(Regex("[\\p{Cntrl}\\\\/:*?\"<>|#^\\[\\]]"), " ")
-        .replace(Regex(" +"), " ").trim { it == '.' || it.isWhitespace() }.ifBlank { "Untitled" }.take(120)
+        .replace(Regex(" +"), " ").trim { it == '.' || it.isWhitespace() }.ifBlank { "Untitled" }.let { shortName(it) }
     private fun safePath(path: String): String? {
         val clean = path.replace('\\', '/')
         return clean.takeIf { it.isNotBlank() && !it.startsWith('/') && ':' !in it && '\u0000' !in it && it.split('/').let { parts -> parts.size <= 128 && parts.none { p -> p.isEmpty() || p == "." || p == ".." } } }

@@ -65,6 +65,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.shoalapps.squill.Prefs
 import io.github.shoalapps.squill.R
 
 /** What a dialog on this screen is asking for. */
@@ -74,6 +75,7 @@ private sealed interface Ask {
     data class RenameNote(val note: Note) : Ask
     data class Colour(val note: Note) : Ask
     data class Move(val note: Note) : Ask
+    data object Sort : Ask
 }
 
 @Composable
@@ -114,32 +116,34 @@ fun NotesScreen(
     else if (tag != null) BackHandler { onTag(null) }
     else if (folder.isNotEmpty()) BackHandler { onFolder(folder.substringBeforeLast('/', "")) }
 
+    var sort by remember { mutableStateOf(NoteSort.of(Prefs.noteSort(context))) }
+    val search = remember(query) { NoteSearch.of(query) }
     val filtering = query.isNotBlank() || tag != null
-    val shown = library.notes.filter { info ->
+    val shown = sort.sort(library.notes.filter { info ->
         when {
-            query.isNotBlank() -> info.note.title.contains(query, ignoreCase = true) || info.note.body.contains(query, ignoreCase = true)
+            query.isNotBlank() -> search.matches(info)
             tag != null -> info.tags.any { it == tag || it.startsWith("$tag/") }
             else -> info.note.folder == folder
         }
-    }.sortedWith(compareBy({ !it.note.pinned }, { -it.note.modified }))
+    })
     val subfolders = if (filtering) emptyList() else library.folders.filter { it.substringBeforeLast('/', "") == folder }
     val drawings = library.sketches.filter { s ->
         when {
-            query.isNotBlank() -> s.title.contains(query, ignoreCase = true)
+            query.isNotBlank() -> search.matches(s.title, s.folder)
             tag != null -> false
             else -> s.folder == folder
         }
     }.sortedByDescending { it.modified }
     val presentations = library.decks.filter { d ->
         when {
-            query.isNotBlank() -> d.title.contains(query, ignoreCase = true)
+            query.isNotBlank() -> search.matches(d.title, d.folder)
             tag != null -> false
             else -> d.folder == folder
         }
     }.sortedByDescending { it.modified }
     val artworks = library.paintings.filter { d ->
         when {
-            query.isNotBlank() -> d.title.contains(query, ignoreCase = true)
+            query.isNotBlank() -> search.matches(d.title, d.folder)
             tag != null -> false
             else -> d.folder == folder
         }
@@ -176,6 +180,7 @@ fun NotesScreen(
                             DropdownMenu(menu, { menu = false }) {
                                 DropdownMenuItem({ Text("Open a file") }, onClick = { menu = false; runCatching { importOffice.launch(arrayOf("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "image/*", "application/zip", "application/octet-stream")) } })
                                 DropdownMenuItem({ Text("New folder") }, onClick = { menu = false; ask = Ask.NewFolder }, leadingIcon = { Icon(painterResource(R.drawable.ic_folder), null) })
+                                DropdownMenuItem({ Text("Sort notes") }, onClick = { menu = false; ask = Ask.Sort })
                                 DropdownMenuItem({ Text("Locked notes") }, onClick = { menu = false; onLocked() }, leadingIcon = { Icon(painterResource(R.drawable.ic_lock), null) })
                                 val trashed = library.trash.size
                                 DropdownMenuItem({ Text(if (trashed == 0) "Trash" else "Trash ($trashed)") }, onClick = { menu = false; onTrash() })
@@ -219,6 +224,12 @@ fun NotesScreen(
                     tags.forEach { t -> FilterChip(t == tag, { onTag(if (t == tag) null else t) }, label = { Text("#$t") }) }
                 }
             }
+            if (searching && query.isBlank()) item(span = StaggeredGridItemSpan.FullLine, key = "search help") {
+                Text(
+                    "Narrow it down with tag:work, folder:Ideas, title:boats, is:todo or is:pinned. Put \"quotes\" round words to keep them together, and a minus in front to leave something out.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(4.dp),
+                )
+            }
             if (subfolders.isNotEmpty()) items(subfolders, key = { "folder:$it" }, span = { StaggeredGridItemSpan.FullLine }) { path ->
                 Box {
                     val count = library.notes.count { it.note.path.startsWith("$path/") }
@@ -240,12 +251,12 @@ fun NotesScreen(
             if (pinned.isNotEmpty()) {
                 item(span = StaggeredGridItemSpan.FullLine, key = "pinned") { Label("Pinned") }
                 items(pinned, key = { it.note.path }) { info ->
-                    NoteCard(info, info.note.path == openPath, cardMenu == info.note.path, filtering, onOpen, { cardMenu = it }, vm, onBeforeChange) { ask = it }
+                    NoteCard(info, info.note.path == openPath, cardMenu == info.note.path, filtering, onOpen, { cardMenu = it }, vm, onBeforeChange, search) { ask = it }
                 }
                 if (others.isNotEmpty()) item(span = StaggeredGridItemSpan.FullLine, key = "others") { Label("Others") }
             }
             items(others, key = { it.note.path }) { info ->
-                NoteCard(info, info.note.path == openPath, cardMenu == info.note.path, filtering, onOpen, { cardMenu = it }, vm, onBeforeChange) { ask = it }
+                NoteCard(info, info.note.path == openPath, cardMenu == info.note.path, filtering, onOpen, { cardMenu = it }, vm, onBeforeChange, search) { ask = it }
             }
             if (drawings.isNotEmpty()) {
                 item(span = StaggeredGridItemSpan.FullLine, key = "drawings") { Label("Drawings") }
@@ -320,6 +331,20 @@ fun NotesScreen(
         is Ask.RenameNote -> NameDialog("Rename note", a.note.title, onDismiss = { ask = null }) { vm.move(a.note.path, a.note.folder, it); ask = null }
         is Ask.Colour -> ColourDialog(a.note.colour, onDismiss = { ask = null }) { vm.save(a.note.path, a.note.body, a.note.pinned, it); ask = null }
         is Ask.Move -> FolderPicker(library.folders, a.note.folder, onDismiss = { ask = null }) { vm.move(a.note.path, it, a.note.title); ask = null }
+        Ask.Sort -> AlertDialog(
+            onDismissRequest = { ask = null },
+            title = { Text("Sort notes") },
+            text = {
+                Column {
+                    NoteSort.entries.forEach { s ->
+                        TextButton(onClick = { sort = s; Prefs.setNoteSort(context, s.name); ask = null }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (s == sort) "${s.label} ✓" else s.label, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { ask = null }) { Text("Close") } },
+        )
         null -> Unit
     }
 }
@@ -339,10 +364,13 @@ private fun NoteCard(
     onMenu: (String?) -> Unit,
     vm: NotesViewModel,
     onBeforeChange: (String) -> Unit,
+    search: NoteSearch,
     onAsk: (Ask) -> Unit,
 ) {
     val note = info.note
     val colour = NoteColours.background(note.colour)
+    // While searching, the part that was found says more than the start of the note.
+    val excerpt = remember(info, search) { search.snippet(note.body) ?: info.excerpt }
     Box {
         Card(
             colors = CardDefaults.cardColors(containerColor = colour ?: MaterialTheme.colorScheme.surfaceContainerLow),
@@ -355,9 +383,9 @@ private fun NoteCard(
                     if (note.pinned) Icon(painterResource(R.drawable.ic_pin), "Pinned", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                 }
                 if (showFolder && note.folder.isNotEmpty()) Text(note.folder, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                if (info.excerpt.isNotBlank()) {
+                if (excerpt.isNotBlank()) {
                     Spacer(Modifier.height(6.dp))
-                    Text(info.excerpt, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 8, overflow = TextOverflow.Ellipsis)
+                    Text(excerpt, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 8, overflow = TextOverflow.Ellipsis)
                 }
                 if (info.tasks > 0) {
                     Spacer(Modifier.height(6.dp))

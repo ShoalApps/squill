@@ -1,5 +1,6 @@
 package io.github.shoalapps.squill.reminders
 
+import io.github.shoalapps.squill.CustomRepeat
 import io.github.shoalapps.squill.Reminder
 import io.github.shoalapps.squill.notes.Vault
 import io.github.shoalapps.squill.sync.PeerStore
@@ -21,10 +22,30 @@ object ReminderMerge {
     fun nextTime(now: Long, entries: List<ReminderEntry>): Long =
         maxOf(now, entries.maxOfOrNull { it.edited }?.let { if (it == Long.MAX_VALUE) it else it + 1 } ?: now)
 
+    // An older Squill hands back what it was given without the custom repeat, so on a tie the fuller copy wins.
+    private val newest = compareBy<ReminderEntry> { it.edited }.thenBy { it.writer }
+        .thenBy { if (it.reminder == null) 1 else 0 }
+        .thenBy { if (it.reminder?.custom != null) 1 else 0 }.thenBy { it.reminder.toString() }
+
+    /**
+     * The entry for [item] replacing [old]. A ring only just outranks the copy that rang, so
+     * a real edit or deletion made elsewhere before the devices next meet still wins.
+     */
+    fun edit(old: ReminderEntry, item: Reminder?, time: Long, writer: String): ReminderEntry {
+        val was = old.reminder
+        val onlyRang = item != null && was != null && item.rungAt > was.rungAt &&
+            item.copy(rungAt = was.rungAt, snoozedUntil = was.snoozedUntil) == was
+        return ReminderEntry(old.key, item, if (onlyRang && old.edited < time) old.edited + 1 else time, writer)
+    }
+
     fun merge(here: List<ReminderEntry>, there: List<ReminderEntry>): List<ReminderEntry> =
         (here + there).groupBy { it.key }.toSortedMap().values.map { versions ->
-            versions.maxWith(compareBy<ReminderEntry> { it.edited }.thenBy { it.writer }
-                .thenBy { if (it.reminder == null) 1 else 0 }.thenBy { it.reminder.toString() })
+            val winner = versions.maxWith(newest)
+            val reminder = winner.reminder
+            if (reminder == null || reminder.custom != null) winner
+            // This Squill always says when a custom repeat is removed, so a missing one was lost by an older version.
+            else winner.copy(reminder = reminder.copy(custom = versions.filter { it.reminder?.custom != null && it.reminder.repeat == reminder.repeat }
+                .maxWithOrNull(newest)?.reminder?.custom))
         }
 }
 
@@ -89,14 +110,22 @@ class ReminderStore private constructor(
     fun update(now: Long = System.currentTimeMillis(), change: (List<Reminder>) -> List<Reminder>): List<Reminder> = synchronized(lock) {
         val current = entries()
         val before = current.mapNotNull { it.reminder }
-        val after = change(before).map { if (it.syncId.isEmpty()) it.copy(syncId = UUID.randomUUID().toString()) else it }
+        val hadCustom = before.filter { it.custom != null }.map { it.syncId }.toSet()
+        val after = change(before).map {
+            when {
+                it.syncId.isEmpty() -> it.copy(syncId = UUID.randomUUID().toString())
+                // Say the custom repeat has gone, or a merge would take it for lost and put it back.
+                it.custom == null && it.syncId in hadCustom -> it.copy(custom = CustomRepeat())
+                else -> it
+            }
+        }
         require(after.map { it.syncId }.distinct().size == after.size) { "A reminder appears twice" }
         val writer = writerId()
         val time = ReminderMerge.nextTime(now, current)
         val wanted = after.associateBy { it.syncId }
         val changed = current.map { entry ->
             val item = wanted[entry.key]
-            if (item == entry.reminder) entry else ReminderEntry(entry.key, item, time, writer)
+            if (item == entry.reminder) entry else ReminderMerge.edit(entry, item, time, writer)
         } + after.filter { r -> current.none { it.key == r.syncId } }.map { ReminderEntry(it.syncId, it, time, writer) }
         if (changed != current) write(changed)
         after
