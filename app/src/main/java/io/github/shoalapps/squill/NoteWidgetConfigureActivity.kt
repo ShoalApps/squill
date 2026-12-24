@@ -41,8 +41,8 @@ class NoteWidgetConfigureActivity : ComponentActivity() {
                     Column(Modifier.safeDrawingPadding().padding(20.dp)) {
                         Text("Choose a note", style = MaterialTheme.typography.headlineSmall)
                         if (locked) {
-                            Text("Locked. Open Squill to unlock")
-                            TextButton(onClick = { startActivity(NoteWidgets.open(this@NoteWidgetConfigureActivity, null)); finish() }) { Text("Open Squill") }
+                            Text("Locked. Open CuttleNotes to unlock")
+                            TextButton(onClick = { startActivity(NoteWidgets.open(this@NoteWidgetConfigureActivity, null)); finish() }) { Text("Open CuttleNotes") }
                         } else {
                             OutlinedTextField(search, { search = it }, label = { Text("Search notes and folders") }, modifier = Modifier.fillMaxWidth())
                             LazyColumn {

@@ -31,7 +31,7 @@ import kotlin.math.sin
 enum class SquillyAct { WAVE, WRITE, LINK, SKETCH, PAINT, SLIDES, BELL, LOCK, HOME }
 
 /**
- * Squilly, Squill's squid, drawn entirely in code so every arm can move. [ink] and [paper] are the
+ * Squilly, CuttleNotes's squid, drawn entirely in code so every arm can move. [ink] and [paper] are the
  * squid's colours, and [accent] brings the props to life. Stays still if animations are switched off.
  */
 @Composable

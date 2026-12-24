@@ -70,7 +70,7 @@ fun NewPassword(explain: String, action: String, onDone: (String) -> Unit, busy:
     var second by remember { mutableStateOf("") }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(explain, style = MaterialTheme.typography.bodyMedium)
-        Text("If you forget this password, nobody can get these notes back. Not even Squill.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+        Text("If you forget this password, nobody can get these notes back. Not even CuttleNotes.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
         PasswordField(first, "Password") { first = it }
         PasswordField(second, "Password again") { second = it }
         if (second.isNotEmpty() && first != second) Text("Those don't match yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)

@@ -276,7 +276,7 @@ fun DeckScreen(path: String, library: Library, vm: NotesViewModel, onClose: () -
     val exportPptx = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.presentationml.presentation")) { uri ->
         if (uri != null) {
             val r = runCatching { context.contentResolver.openOutputStream(uri, "wt")!!.use { Pptx.export(deck, it) } }
-            Toast.makeText(context, if (r.isSuccess) "Saved. Reveal steps stay in Squill." else "Couldn't save that file", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, if (r.isSuccess) "Saved. Reveal steps stay in CuttleNotes." else "Couldn't save that file", Toast.LENGTH_LONG).show()
         }
     }
 

@@ -28,7 +28,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "changed=false" >> "$GITHUB_OUTPUT"
-          if ! latest=$(curl -fsS --connect-timeout 10 --max-time 30 https://shoalapps.github.io/shoal-common/latest.txt 2>/dev/null); then
+          if ! latest=$(curl -fsS --connect-timeout 10 --max-time 30 "https://${GITHUB_REPOSITORY_OWNER,,}.github.io/shoal-common/latest.txt" 2>/dev/null); then
             exit 0
           fi
           # Only immutable shoal-common release coordinates are accepted from the network.

@@ -137,12 +137,12 @@ object SyncProtocol {
             if (b.size >= 4 + MAGIC.size + 1) {
                 val len = ByteBuffer.wrap(b, b.size - 4, 4).int
                 if (len == b.size - 4) {
-                    if (!b.copyOf(MAGIC.size).contentEquals(MAGIC)) throw SyncException("That isn't a Squill device")
+                    if (!b.copyOf(MAGIC.size).contentEquals(MAGIC)) throw SyncException("That isn't a CuttleNotes device")
                     return String(b, MAGIC.size, len - MAGIC.size)
                 }
             }
         }
-        throw SyncException("That isn't a Squill device")
+        throw SyncException("That isn't a CuttleNotes device")
     }
 
     /**

@@ -11,7 +11,7 @@ object VaultMover {
         if (dest == source) return 0
         if (dest.path.startsWith(source.path + File.separator)) throw VaultException("That folder is inside your notes")
         dest.mkdirs()
-        if (!dest.isDirectory || !dest.canWrite()) throw VaultException("Squill can't write to that folder")
+        if (!dest.isDirectory || !dest.canWrite()) throw VaultException("CuttleNotes can't write to that folder")
         val keep = File(dest, LockedNotes.ALL_NOTES_KEY)
         val key = File(source, LockedNotes.ALL_NOTES_KEY)
         // Two keys can't share a folder: the notes sealed with one of them could never be opened again.

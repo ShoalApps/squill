@@ -101,6 +101,7 @@ import io.github.shoalapps.squill.notes.NoteSort
 import io.github.shoalapps.squill.notes.NoteStats
 import io.github.shoalapps.squill.notes.TextFind
 import io.github.shoalapps.squill.notes.WebPage
+import io.github.shoalapps.squill.notes.NotesFolder
 import io.github.shoalapps.squill.notes.WindowPlace
 import kotlinx.coroutines.delay
 import java.awt.Desktop
@@ -117,7 +118,7 @@ private enum class Page(val label: String) { NOTES("Notes"), GRAPH("Graph"), REM
 /** Where notes live, remembered between runs. */
 private object Settings {
     private val file = File(System.getProperty("user.home"), ".config/squill/folder")
-    fun folder(): File = runCatching { File(file.readText().trim()) }.getOrNull()?.takeIf { it.isDirectory } ?: File(System.getProperty("user.home"), "Squill")
+    fun folder(): File = runCatching { File(file.readText().trim()) }.getOrNull()?.takeIf { it.isDirectory } ?: NotesFolder.inside(File(System.getProperty("user.home")))
     fun setFolder(f: File) { file.parentFile?.mkdirs(); file.writeText(f.path) }
 
     private val placeFile = File(file.parentFile, "window")
@@ -143,7 +144,7 @@ fun main() = application {
     // The size to go back to: while it fills the screen, the window's own size is the screen's.
     var floating by remember { mutableStateOf(was) }
     val keys = remember { Keys() }
-    Window(onCloseRequest = { closing = true }, title = "Squill", state = state, onPreviewKeyEvent = { keys.onKey(it) }) {
+    Window(onCloseRequest = { closing = true }, title = "CuttleNotes", state = state, onPreviewKeyEvent = { keys.onKey(it) }) {
         LaunchedEffect(state.placement, state.position, state.size) {
             val at = state.position
             if (state.placement == WindowPlacement.Floating && at.isSpecified) floating = WindowPlace(at.x.value.toInt(), at.y.value.toInt(), state.size.width.value.toInt(), state.size.height.value.toInt())
@@ -163,7 +164,7 @@ fun main() = application {
             val clipboard = java.awt.Toolkit.getDefaultToolkit().systemClipboard
             AlertDialog(
                 onDismissRequest = {}, title = { Text("Some of your work isn't saved") },
-                text = { Text("Squill couldn't write these to the disk: " + (model.unsaved.value + model.waiting.value).joinToString() + ". Closing now loses those changes. The folder may be full, read-only or locked.") },
+                text = { Text("CuttleNotes couldn't write these to the disk: " + (model.unsaved.value + model.waiting.value).joinToString() + ". Closing now loses those changes. The folder may be full, read-only or locked.") },
                 confirmButton = { TextButton(onClick = { stuck = false; model.retrySaves(); leaveOnceSaved() }) { Text("Try again") } },
                 dismissButton = {
                     Row {
@@ -665,12 +666,12 @@ private fun DevicesPage(model: Model, onChooseFolder: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Devices", style = MaterialTheme.typography.headlineSmall)
-        Text("Your phone syncs directly with this computer over your own network, encrypted. There's no account and no cloud, and both need Squill open. If you edit the same note in both places before they sync, both versions are kept.", color = c.onSurfaceVariant)
+        Text("Your phone syncs directly with this computer over your own network, encrypted. There's no account and no cloud, and both need CuttleNotes open. If you edit the same note in both places before they sync, both versions are kept.", color = c.onSurfaceVariant)
         val current = code
         if (current == null) Button(onClick = { model.beginPairing() }) { Text("Pair a device") }
         else Surface(color = c.secondaryContainer, shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("On your phone, open Squill, go to Settings, then Sync with your computer, and type:")
+                Text("On your phone, open CuttleNotes, go to Settings, then Sync with your computer, and type:")
                 Text(current, style = MaterialTheme.typography.headlineMedium, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
                 Text("If it doesn't find this computer, its address is: " + model.addresses().joinToString("  or  ").ifEmpty { "unknown" }, style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = { model.endPairing() }) { Text("Cancel") }

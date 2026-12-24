@@ -167,7 +167,7 @@ object NotionImport {
                             target?.target != null -> {
                                 val heading = url.substringAfter('#', "").let { if (it.isEmpty()) "" else "#${decode(it)}" }
                                 val destination = target.target!!.removeSuffix(".md") + heading
-                                // Squill's table parser splits on pipes, including alias separators.
+                                // CuttleNotes's table parser splits on pipes, including alias separators.
                                 if (inTable) "[[$destination]]" else "[[$destination|${label.replace('|', ' ').replace(']', ' ')}]]"
                             }
                             external(url) || url.startsWith('#') -> original

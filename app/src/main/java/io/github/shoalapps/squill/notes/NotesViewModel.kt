@@ -57,7 +57,7 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
     fun clearProblem() { _problem.value = null }
 
     private val _shared = MutableStateFlow<String?>(null)
-    /** Text shared into Squill, waiting to become a note. */
+    /** Text shared into CuttleNotes, waiting to become a note. */
     val shared: StateFlow<String?> = _shared.asStateFlow()
     fun share(text: String) { _shared.value = text }
     fun clearShared() { _shared.value = null }
@@ -74,7 +74,7 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
     fun clearWidgetNote() { _widgetNote.value = null }
 
     private val _incoming = MutableStateFlow<android.net.Uri?>(null)
-    /** A file another app asked Squill to open. */
+    /** A file another app asked CuttleNotes to open. */
     val incoming: StateFlow<android.net.Uri?> = _incoming.asStateFlow()
     fun open(uri: android.net.Uri) { _incoming.value = uri }
     fun clearIncoming() { _incoming.value = null }
@@ -268,7 +268,7 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
         val marker = File(root, ".seeded")
         if (marker.exists()) return
         if (vault.notes().isEmpty()) {
-            vault.create("", "Welcome to Squill", WELCOME)
+            vault.create("", "Welcome to CuttleNotes", WELCOME)
             vault.create("", "How links work", LINKS_NOTE)
         }
         marker.writeText("")
@@ -477,7 +477,7 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
                     typed.endsWith(".md", ignoreCase = true) || typed.endsWith(".txt", ignoreCase = true) -> vault.create(folder, stem, open().use { it.readBytes().toString(Charsets.UTF_8) }).path
                     typed.endsWith(".pptx", ignoreCase = true) -> vault.createDeck(folder, stem, open().use { Pptx.import(it) })
                     typed.endsWith(".docx", ignoreCase = true) -> vault.create(folder, stem, open().use { Docx.import(it) }).path
-                    else -> throw OfficeException("Squill can open pictures, .ora, .kra, .md, .docx and .pptx files")
+                    else -> throw OfficeException("CuttleNotes can open pictures, .ora, .kra, .md, .docx and .pptx files")
                 }
             }
             runCatching { reload() }
@@ -514,7 +514,7 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
             syncing = false
             withContext(queue) { synchronized(vaultLock) { runCatching { reload() } } }
             _peerList.value = peers.peers()
-            if (manual || moved > 0) _syncStatus.value = failure?.let { "Couldn't reach your computer. Is Squill open on it, on the same network?" }
+            if (manual || moved > 0) _syncStatus.value = failure?.let { "Couldn't reach your computer. Is CuttleNotes open on it, on the same network?" }
                 ?: if (moved == 0) "Up to date" else if (moved == 1) "Synced 1 file" else "Synced $moved files"
         }
     }
@@ -529,7 +529,7 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
         SyncProtocol.sync(vault, peers, moved, peers.selfId, deviceName, skip, vaultLock, timeoutMillis = 2500, beforeReminders = { Store.arriving(getApplication(), it) }, reminders = Store.repository(getApplication()))
     }
 
-    /** Looks for computers running Squill on this network. */
+    /** Looks for computers running CuttleNotes on this network. */
     fun discover(onDone: (List<SyncProtocol.Found>) -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
             val found = runCatching { SyncProtocol.discover() }.getOrDefault(emptyList())
@@ -564,7 +564,7 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
 
 private const val WELCOME = """# Your notes, your files
 
-Every note in Squill is an ordinary **Markdown** file in an ordinary folder, kept on this phone. Back them up from Settings and any Markdown app can open them.
+Every note in CuttleNotes is an ordinary **Markdown** file in an ordinary folder, kept on this phone. Back them up from Settings and any Markdown app can open them.
 
 ## Try these
 
@@ -587,7 +587,7 @@ You can write *italics*, **bold**, ~~crossed out~~ and `code`, and tag a note li
 | `- [ ] item` | A checkbox |
 """
 
-private const val LINKS_NOTE = """Type two square brackets to link to another note: [[Welcome to Squill]].
+private const val LINKS_NOTE = """Type two square brackets to link to another note: [[Welcome to CuttleNotes]].
 
 Linking to a note you haven't written yet is fine: [[An idea for later]] shows up in the graph, and following it makes the note.
 

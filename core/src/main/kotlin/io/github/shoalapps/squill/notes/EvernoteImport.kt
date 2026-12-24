@@ -154,7 +154,7 @@ object EvernoteImport {
                 "en-crypt" -> "\n\n*Encrypted text from Evernote wasn't brought in. It's still in your Evernote account.*\n\n"
                 "en-media" -> "\n\n" + media(n.attrs["hash"].orEmpty().lowercase(Locale.ROOT)) + "\n\n"
                 "en-todo" -> "- [${if (n.attrs["checked"] == "true") "x" else " "}] "
-                // Squill folds single newlines into spaces, so separate visible lines as paragraphs.
+                // CuttleNotes folds single newlines into spaces, so separate visible lines as paragraphs.
                 "br" -> if (pre) "\n" else "\n\n"
                 "b", "strong" -> wrapped("**")
                 "i", "em" -> wrapped("*")

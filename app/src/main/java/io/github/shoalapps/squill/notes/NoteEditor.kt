@@ -467,7 +467,7 @@ fun NoteEditor(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(NotesPlace.of(vm.root, vm.privateRoot, path))
-                Text(if (vm.root == vm.privateRoot) "Only Squill can reach this. To change that, go to Settings, then Where your notes live." else "This is an ordinary file that other apps with access to your files can open.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (vm.root == vm.privateRoot) "Only CuttleNotes can reach this. To change that, go to Settings, then Where your notes live." else "This is an ordinary file that other apps with access to your files can open.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         confirmButton = { TextButton(onClick = { showWhere = false }) { Text("OK") } },
@@ -690,7 +690,7 @@ object NoteColours {
 /** A place in plain words, instead of a long path full of app internals. */
 object NotesPlace {
     fun of(root: java.io.File, privateRoot: java.io.File, path: String = ""): String {
-        val base = if (root == privateRoot) "Squill's private storage" else tidy(root.path)
+        val base = if (root == privateRoot) "CuttleNotes's private storage" else tidy(root.path)
         return if (path.isEmpty()) base else "$base / " + path.split('/').joinToString(" / ")
     }
 

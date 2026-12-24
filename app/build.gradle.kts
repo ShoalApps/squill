@@ -16,7 +16,9 @@ android {
         targetSdk = 36
         versionCode = buildNumber
         versionName = "0.1.$buildNumber"
-        resValue("string", "app_name", "Squill")
+        resValue("string", "app_name", "CuttleNotes")
+        // Links follow the organisation if it's renamed: GitHub names the owner of the repository being built.
+        resValue("string", "github_owner", providers.gradleProperty("githubOwner").get().let { System.getenv("GITHUB_REPOSITORY_OWNER") ?: it }.lowercase())
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -41,7 +43,7 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-dev"
-            resValue("string", "app_name", "Squill Dev")
+            resValue("string", "app_name", "CuttleNotes Dev")
         }
     }
 

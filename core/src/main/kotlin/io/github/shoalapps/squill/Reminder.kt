@@ -13,7 +13,7 @@ enum class Section(val label: String) { OVERDUE("Overdue"), TODAY("Today"), TOMO
 
 /**
  * A repeat the plain list can't say: every [every] days, weeks, months or years, or a daily one on
- * chosen [days] only (1 is Monday, 7 is Sunday). It sits beside [Repeat] because an older Squill
+ * chosen [days] only (1 is Monday, 7 is Sunday). It sits beside [Repeat] because an older CuttleNotes
  * can't read a new kind of repeat at all, but skips a field it doesn't know. It then rings on the
  * plain repeat, which is too often rather than not at all.
  */
@@ -34,7 +34,7 @@ data class Reminder(
     val rungAt: Long = 0,
     /** Shared identity. Empty only for old backups and a reminder before its first save. */
     val syncId: String = "",
-    /** Null if never set, or if an older Squill that doesn't know about it saved this. */
+    /** Null if never set, or if an older CuttleNotes that doesn't know about it saved this. */
     val custom: CustomRepeat? = null,
 ) {
     /** How many days, weeks, months or years apart this rings. */

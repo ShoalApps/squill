@@ -97,7 +97,7 @@ object NoteWidgets {
                 .setData(Uri.parse("squill-widget:configure/$id"))
             views.setOnClickPendingIntent(R.id.note_widget_choose, pending(context, id, configure))
             views.setTextViewText(R.id.note_widget_title, when {
-                locked -> "Locked. Open Squill to unlock"
+                locked -> "Locked. Open CuttleNotes to unlock"
                 note == null -> "That note has gone. Tap to choose another"
                 else -> note.title
             })

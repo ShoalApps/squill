@@ -109,7 +109,7 @@ fun DeckEditor(deck: Deck, onSave: (Deck) -> Unit, modifier: Modifier = Modifier
                 OutlinedTextField(e.text, { change(working.setElementText(index, e.id, it)) }, label = { Text(label) }, modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth().semantics { contentDescription = label })
             }
             OutlinedTextField(slide.notes, { change(working.setSlideNotes(index, it)) }, label = { Text("Speaker notes") }, minLines = 3, modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth().semantics { contentDescription = "Speaker notes" })
-            Text("Shapes, pictures and layout are edited in Squill on your phone.", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+            Text("Shapes, pictures and layout are edited in CuttleNotes on your phone.", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
         }
     }
 }

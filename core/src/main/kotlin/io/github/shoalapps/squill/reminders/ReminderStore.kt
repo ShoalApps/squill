@@ -22,7 +22,7 @@ object ReminderMerge {
     fun nextTime(now: Long, entries: List<ReminderEntry>): Long =
         maxOf(now, entries.maxOfOrNull { it.edited }?.let { if (it == Long.MAX_VALUE) it else it + 1 } ?: now)
 
-    // An older Squill hands back what it was given without the custom repeat, so on a tie the fuller copy wins.
+    // An older CuttleNotes hands back what it was given without the custom repeat, so on a tie the fuller copy wins.
     private val newest = compareBy<ReminderEntry> { it.edited }.thenBy { it.writer }
         .thenBy { if (it.reminder == null) 1 else 0 }
         .thenBy { if (it.reminder?.custom != null) 1 else 0 }.thenBy { it.reminder.toString() }
@@ -43,7 +43,7 @@ object ReminderMerge {
             val winner = versions.maxWith(newest)
             val reminder = winner.reminder
             if (reminder == null || reminder.custom != null) winner
-            // This Squill always says when a custom repeat is removed, so a missing one was lost by an older version.
+            // This CuttleNotes always says when a custom repeat is removed, so a missing one was lost by an older version.
             else winner.copy(reminder = reminder.copy(custom = versions.filter { it.reminder?.custom != null && it.reminder.repeat == reminder.repeat }
                 .maxWithOrNull(newest)?.reminder?.custom))
         }
