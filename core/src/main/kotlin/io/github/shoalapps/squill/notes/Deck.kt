@@ -74,7 +74,7 @@ data class Deck(val slides: List<Slide> = listOf(titleSlide(1))) {
 /** Changes to a deck, as new decks. A deck always keeps at least one slide. */
 private fun Deck.nextId(): Long = (slides.maxOfOrNull { it.id } ?: 0L) + 1
 
-fun Deck.addSlide(after: Int): Deck = copy(slides = slides.toMutableList().apply { add((after + 1).coerceIn(0, size), Deck.contentSlide(nextId())) })
+fun Deck.addSlide(after: Int): Deck = copy(slides = slides.toMutableList().apply { add((after + 1).coerceIn(0, size), SlideLayout.CONTENT.slide(nextId(), like = getOrNull(after))) })
 
 fun Deck.duplicateSlide(index: Int): Deck {
     val source = slides.getOrNull(index) ?: return this
