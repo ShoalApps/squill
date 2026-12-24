@@ -58,25 +58,3 @@ object QuickSwitch {
         return if (gaps > w.length * 3) null else (30 - gaps).coerceAtLeast(1)
     }
 }
-
-/** Finding words inside one note. */
-object FindText {
-    /** Where [query] is in [text], ignoring case, in order and without overlaps. */
-    fun all(text: String, query: String): List<IntRange> {
-        if (query.isEmpty()) return emptyList()
-        val out = mutableListOf<IntRange>()
-        var at = text.indexOf(query, ignoreCase = true)
-        while (at >= 0) {
-            out += at until at + query.length
-            at = text.indexOf(query, at + query.length, ignoreCase = true)
-        }
-        return out
-    }
-
-    /** The first match at or after [cursor], going round to the top if there isn't one. -1 if there are none. */
-    fun nearest(matches: List<IntRange>, cursor: Int): Int =
-        if (matches.isEmpty()) -1 else matches.indexOfFirst { it.first >= cursor }.coerceAtLeast(0)
-
-    /** The match [by] places on from [current], going round at either end. */
-    fun step(matches: List<IntRange>, current: Int, by: Int): Int = if (matches.isEmpty()) -1 else (current + by).mod(matches.size)
-}

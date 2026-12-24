@@ -29,7 +29,7 @@ object WebPage {
             when (b) {
                 is Block.Heading -> out.append("<h${b.level}>").append(inline(b.text)).append("</h${b.level}>")
                 is Block.Paragraph -> out.append("<p>").append(inline(b.text)).append("</p>")
-                is Block.Quote -> out.append("<blockquote>").append(b.text.split('\n').joinToString("<br>") { inline(it) }).append("</blockquote>")
+                is Block.Quote -> out.append("<blockquote>").append(if (b.kind == null) "" else "<strong>${inline(b.title)}</strong><br>").append(b.body.split('\n').joinToString("<br>") { inline(it) }).append("</blockquote>")
                 is Block.Code -> out.append("<pre><code>").append(html(b.text)).append("</code></pre>")
                 is Block.Rule -> out.append("<hr>")
                 is Block.Table -> {
@@ -60,6 +60,7 @@ object WebPage {
         if (i.bold) s = "<strong>$s</strong>"
         if (i.italic) s = "<em>$s</em>"
         if (i.strike) s = "<s>$s</s>"
+        if (i.highlight) s = "<mark>$s</mark>"
         val url = i.url
         when {
             // Only ordinary addresses: anything else could run as a script in someone's browser.

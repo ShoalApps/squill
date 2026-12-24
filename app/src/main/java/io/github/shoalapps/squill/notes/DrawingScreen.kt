@@ -56,6 +56,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -171,6 +172,12 @@ fun DrawingScreen(path: String, library: Library, vm: NotesViewModel, onClose: (
     var typingAt by remember { mutableStateOf<Offset?>(null) }
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
+    // Saved with the screen, as the file picker can outlive it.
+    var seeThrough by rememberSaveable { mutableStateOf(false) }
+    // Where the pen last came to rest, and since when. Held still at the end of a stroke, it asks for a tidy shape.
+    var restAt by remember { mutableStateOf(Offset.Zero) }
+    var restSince by remember { mutableStateOf(0L) }
+    var held by remember { mutableStateOf(false) }
     var eraseStart by remember { mutableStateOf<Pair<List<Drawn>, List<SketchText>>?>(null) }
     val renderer = remember { CanvasStrokeRenderer.create() }
     val title = path.substringAfterLast('/').removeSuffix(".svg")
@@ -216,15 +223,15 @@ fun DrawingScreen(path: String, library: Library, vm: NotesViewModel, onClose: (
             val result = runCatching {
                 val sketch = current()
                 val b = sketch.bounds()
-                val scale = 2f
+                val scale = sketch.pictureScale()
                 val bitmap = Bitmap.createBitmap(((b[2] - b[0]) * scale).toInt().coerceIn(1, 8000), ((b[3] - b[1]) * scale).toInt().coerceIn(1, 8000), Bitmap.Config.ARGB_8888)
                 val c = android.graphics.Canvas(bitmap)
-                c.drawColor(Paper.toArgb())
+                if (!seeThrough) c.drawColor(Paper.toArgb())
                 val m = Matrix().apply { postTranslate(-b[0], -b[1]); postScale(scale, scale) }
                 c.concat(m)
                 drawn.forEach { d -> d.ink?.let { renderer.draw(c, it, m) } }
                 drawTexts(c, sketch.texts)
-                context.contentResolver.openOutputStream(uri)!!.use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                context.contentResolver.openOutputStream(uri, "wt")!!.use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
             }
             Toast.makeText(context, if (result.isSuccess) "Picture saved" else "Couldn't save the picture", Toast.LENGTH_SHORT).show()
         }
@@ -251,7 +258,8 @@ fun DrawingScreen(path: String, library: Library, vm: NotesViewModel, onClose: (
                             }
                             DropdownMenuItem({ Text("Fit on screen") }, onClick = { menu = false; zoom = 1f; panX = 0f; panY = 0f })
                             DropdownMenuItem({ Text("Rename") }, onClick = { menu = false; renaming = true })
-                            DropdownMenuItem({ Text("Save as a picture") }, onClick = { menu = false; flush(); runCatching { exportPng.launch("$title.png") } })
+                            DropdownMenuItem({ Text("Save as a picture") }, onClick = { menu = false; flush(); seeThrough = false; runCatching { exportPng.launch("$title.png") } })
+                            DropdownMenuItem({ Text("Save without the paper") }, onClick = { menu = false; flush(); seeThrough = true; runCatching { exportPng.launch("$title.png") } })
                             DropdownMenuItem({ Text("Delete") }, onClick = { menu = false; flush(); vm.trash(path) { onClose() } })
                         }
                     }
@@ -312,6 +320,11 @@ fun DrawingScreen(path: String, library: Library, vm: NotesViewModel, onClose: (
                                 zoom = next
                                 change.consume()
                                 continue
+                            }
+                            when (event.type) {
+                                PointerEventType.Press -> { restAt = change.position; restSince = change.uptimeMillis; held = false }
+                                PointerEventType.Move -> if ((change.position - restAt).getDistance() > 6.dp.toPx()) { restAt = change.position; restSince = change.uptimeMillis }
+                                PointerEventType.Release -> held = change.uptimeMillis - restSince >= TIDY_HOLD_MS
                             }
                             if (event.type == PointerEventType.Press && event.changes.count { it.pressed } == 1) {
                                 val barrel = event.motionEvent?.let { it.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0 } == true
@@ -484,7 +497,11 @@ fun DrawingScreen(path: String, library: Library, vm: NotesViewModel, onClose: (
                 pointerEventToWorldTransform = toWorld,
                 onStrokesFinished = { finished ->
                     val made = finished.map { s -> Drawn(fromInk(s, inkKey, colour, inkSize), s) }
-                    commit(drawn + made, texts)
+                    val before = drawn
+                    commit(before + made, texts)
+                    // A step of its own, so Undo brings back the shape as it was drawn.
+                    if (held) made.lastOrNull()?.data?.tidied()?.let { clean -> commit(before + made.dropLast(1) + Drawn(clean, toInk(clean)), texts) }
+                    held = false
                 },
             )
             if (penSeen) Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = CircleShape, modifier = Modifier.align(Alignment.TopCenter).padding(8.dp)) {

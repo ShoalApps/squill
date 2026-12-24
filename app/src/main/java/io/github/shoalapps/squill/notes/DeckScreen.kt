@@ -104,6 +104,7 @@ fun SlideView(
     onMove: ((Long, Float, Float) -> Unit)? = null,
     onResize: ((Long, Float, Float) -> Unit)? = null,
     onDragEnd: (() -> Unit)? = null,
+    guides: SlideSnap? = null,
 ) {
     BoxWithConstraints(modifier.aspectRatio(SLIDE_W / SLIDE_H).clipToBounds().background(solid(slide.background))) {
         val unit = maxWidth.value / SLIDE_W
@@ -152,6 +153,10 @@ fun SlideView(
                     contentAlignment = Alignment.Center,
                 ) { Box(Modifier.size(14.dp).clip(CircleShape).background(Color(0xFF2962FF))) }
             }
+        }
+        if (guides != null) Canvas(Modifier.fillMaxSize()) {
+            guides.upright?.let { drawLine(Color(0xFFD81B60), Offset(it * px, 0f), Offset(it * px, size.height), 1.dp.toPx()) }
+            guides.level?.let { drawLine(Color(0xFFD81B60), Offset(0f, it * px), Offset(size.width, it * px), 1.dp.toPx()) }
         }
     }
 }
@@ -211,6 +216,11 @@ fun DeckScreen(path: String, library: Library, vm: NotesViewModel, onClose: () -
     var presenting by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
+    var layouts by remember { mutableStateOf(false) }
+    var themes by remember { mutableStateOf(false) }
+    // Where the finger has taken something, apart from where it snapped to, or it could never be pulled free.
+    var dragAt by remember { mutableStateOf<Pair<Long, Offset>?>(null) }
+    var guides by remember { mutableStateOf<SlideSnap?>(null) }
     var nextId by remember(path) { mutableLongStateOf((deck.slides.flatMap { s -> s.elements.map { it.id } + s.id }.maxOrNull() ?: 0L) + 1) }
     val title = path.substringAfterLast('/').removeSuffix(".deck")
     val slide = deck.slides[index.coerceIn(deck.slides.indices)]
@@ -233,6 +243,12 @@ fun DeckScreen(path: String, library: Library, vm: NotesViewModel, onClose: () -
         selected = e.id
     }
     fun newId() = nextId++
+    fun addSlide(layout: SlideLayout) {
+        val fresh = layout.slide(newId(), like = slide).let { s -> s.copy(elements = s.elements.map { it.copy(id = newId()) }) }
+        val at = index + 1
+        apply(deck.copy(slides = deck.slides.take(at) + fresh + deck.slides.drop(at)))
+        index = at; selected = null
+    }
     LaunchedEffect(path) {
         snapshotFlow { version }.drop(1).debounce(800).collect { v -> savedVersion = v; vm.saveDeck(path, deck) }
     }
@@ -320,12 +336,24 @@ fun DeckScreen(path: String, library: Library, vm: NotesViewModel, onClose: () -
                                     .clickable { index = i; selected = null }.semantics { contentDescription = "Slide ${i + 1}" },
                             ) { SlideView(s, Modifier.fillMaxWidth()) }
                         }
-                        TextButton(onClick = {
-                            val fresh = Deck.contentSlide(newId()).let { s -> s.copy(elements = s.elements.map { it.copy(id = newId()) }) }
-                            val at = index + 1
-                            apply(deck.copy(slides = deck.slides.take(at) + fresh + deck.slides.drop(at)))
-                            index = at; selected = null
-                        }) { Text("Add slide") }
+                        TextButton(onClick = { addSlide(SlideLayout.CONTENT) }) { Text("Add slide") }
+                        Box {
+                            TextButton(onClick = { layouts = true }) { Text("Layouts") }
+                            DropdownMenu(layouts, { layouts = false }) {
+                                SlideLayout.entries.forEach { l -> DropdownMenuItem({ Text(l.label) }, onClick = { layouts = false; addSlide(l) }) }
+                            }
+                        }
+                        Box {
+                            TextButton(onClick = { themes = true }) { Text("Theme") }
+                            DropdownMenu(themes, { themes = false }) {
+                                SlideTheme.all.forEach { t ->
+                                    DropdownMenuItem(
+                                        { Text(t.name) }, onClick = { themes = false; apply(deck.themed(t)) },
+                                        leadingIcon = { Box(Modifier.size(24.dp).clip(CircleShape).background(solid(t.background)).border(2.dp, solid(t.ink), CircleShape)) },
+                                    )
+                                }
+                            }
+                        }
                         TextButton(onClick = {
                             val copy = slide.copy(id = newId(), elements = slide.elements.map { it.copy(id = newId()) })
                             val at = index + 1
@@ -364,13 +392,21 @@ fun DeckScreen(path: String, library: Library, vm: NotesViewModel, onClose: () -
                 onEdit = { if (it.kind != "image" && it.kind != "line") editing = it },
                 onMove = { id, dx, dy ->
                     if (dragStart == null) dragStart = deck
-                    changeElement(id, record = false) { it.copy(x = (it.x + dx).coerceIn(-it.w + 20f, SLIDE_W - 20f), y = (it.y + dy).coerceIn(-it.h + 20f, SLIDE_H - 20f)) }
+                    deck.slides.firstOrNull { s -> s.elements.any { it.id == id } }?.let { on ->
+                        val e = on.elements.first { it.id == id }
+                        val at = (dragAt?.takeIf { it.first == id }?.second ?: Offset(e.x, e.y)) + Offset(dx, dy)
+                        dragAt = id to at
+                        val snap = on.snap(e.copy(x = at.x, y = at.y))
+                        guides = snap
+                        changeElement(id, record = false) { it.copy(x = snap.x.coerceIn(-it.w + 20f, SLIDE_W - 20f), y = snap.y.coerceIn(-it.h + 20f, SLIDE_H - 20f)) }
+                    }
                 },
                 onResize = { id, dx, dy ->
                     if (dragStart == null) dragStart = deck
                     changeElement(id, record = false) { it.copy(w = (it.w + dx).coerceAtLeast(if (it.kind == "line") 0f else 40f), h = (it.h + dy).coerceAtLeast(if (it.kind == "line") 0f else 30f)) }
                 },
-                onDragEnd = { dragStart?.let { undo.addLast(it); redo.clear(); version++ }; dragStart = null },
+                guides = guides,
+                onDragEnd = { dragAt = null; guides = null; dragStart?.let { undo.addLast(it); redo.clear(); version++ }; dragStart = null },
             )
             Text(
                 if (slide.elements.isEmpty()) "Add something below" else "Tap to select, drag to move, double-tap to change the words",
@@ -432,6 +468,13 @@ private fun ElementBar(e: Element, onEditText: () -> Unit, onChange: ((Element) 
             }
             TextButton(onClick = { onChange { it.copy(step = (it.step + 1) % 6) } }, modifier = Modifier.semantics { contentDescription = "Reveal step" }) {
                 Text(if (e.step == 0) "Always shown" else "Click ${e.step}")
+            }
+            Box {
+                var placing by remember { mutableStateOf(false) }
+                TextButton(onClick = { placing = true }) { Text("Place") }
+                DropdownMenu(placing, { placing = false }) {
+                    SlidePlace.entries.forEach { p -> DropdownMenuItem({ Text(p.label) }, onClick = { placing = false; onChange { p.put(it) } }) }
+                }
             }
             TextButton(onClick = onDuplicate) { Text("Duplicate") }
             TextButton(onClick = onToFront) { Text("To front") }

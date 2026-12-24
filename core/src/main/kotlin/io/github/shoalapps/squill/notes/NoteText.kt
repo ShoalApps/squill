@@ -14,8 +14,11 @@ object TextFind {
         return found
     }
 
-    /** Which match to show first: the one at or after [position], or back round to the top. */
-    fun nearest(matches: List<IntRange>, position: Int): Int = matches.indexOfFirst { it.first >= position }.coerceAtLeast(0)
+    /** Which match to show first: the one at or after [position], or back round to the top. -1 if there are none. */
+    fun nearest(matches: List<IntRange>, position: Int): Int = if (matches.isEmpty()) -1 else matches.indexOfFirst { it.first >= position }.coerceAtLeast(0)
+
+    /** The match [by] places on from [current], going round at either end. -1 if there are none. */
+    fun step(matches: List<IntRange>, current: Int, by: Int): Int = if (matches.isEmpty()) -1 else (current + by).mod(matches.size)
 
     /** The text with every match replaced, and how many there were. */
     fun replaceAll(text: String, query: String, with: String, matchCase: Boolean = false): Pair<String, Int> {

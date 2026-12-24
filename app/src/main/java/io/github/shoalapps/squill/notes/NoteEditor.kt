@@ -41,6 +41,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -84,6 +85,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import io.github.shoalapps.squill.R
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 
 /** Starts a new list item on Enter, and ends the list on Enter after an empty item. */
 private object ContinueLists : InputTransformation {
@@ -145,6 +147,9 @@ fun NoteEditor(
     var historyLoading by remember(path) { mutableStateOf(false) }
     var choosingColour by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
+    var finding by rememberSaveable(path) { mutableStateOf(false) }
+    var outline by remember { mutableStateOf<List<OutlineEntry>?>(null) }
+    var jumpTo by remember(path) { mutableStateOf<Int?>(null) }
     var showWhere by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
@@ -193,6 +198,7 @@ fun NoteEditor(
         }
     }
     if (onClose != null) BackHandler { onClose() }
+    if (finding) BackHandler { finding = false }
 
     val exportWord = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.wordprocessingml.document")) { uri ->
         if (uri != null) {
@@ -225,7 +231,7 @@ fun NoteEditor(
     val actions = remember(path, known) {
         MarkdownActions(
             sketch = { name -> vm.library.value.sketch(name)?.sketch },
-            painting = { name -> vm.library.value.paintings.firstOrNull { it.path == name }?.thumbnail },
+            painting = { name -> vm.library.value.painting(name)?.thumbnail },
             onSketch = { name -> vm.library.value.sketch(name)?.let { flush(); onOpenSketch(it.path) } },
             onNote = { flush(); onOpenLink(it, note.folder) },
             onUrl = onUrl,
@@ -264,6 +270,8 @@ fun NoteEditor(
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More") }
                         DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem({ Text("Find in note") }, onClick = { menu = false; reading = false; finding = true })
+                            DropdownMenuItem({ Text("Outline") }, onClick = { menu = false; outline = Outline.of(state.text.toString()) })
                             DropdownMenuItem({ Text("Version history") }, onClick = {
                                 menu = false
                                 flush()
@@ -322,6 +330,7 @@ fun NoteEditor(
         },
         bottomBar = {
             if (!reading) Column(Modifier.imePadding().navigationBarsPadding()) {
+                if (finding) FindBar(state, focus) { finding = false }
                 LinkSuggestions(state, library, note.path)
                 FormatBar(state, ::addDrawing)
             }
@@ -351,7 +360,7 @@ fun NoteEditor(
                             modifier = Modifier.fillMaxWidth().clickable { reading = false }.padding(vertical = 16.dp),
                         )
                     } else {
-                        MarkdownView(state.text.toString(), actions, known, Modifier.fillMaxWidth().padding(bottom = 16.dp))
+                        MarkdownView(state.text.toString(), actions, known, Modifier.fillMaxWidth().padding(bottom = 16.dp), jumpTo)
                     }
                 } else {
                     val highlight = MarkdownHighlight.remember()
@@ -366,8 +375,9 @@ fun NoteEditor(
                     )
                     LaunchedEffect(Unit) { if (state.text.isEmpty()) runCatching { focus.requestFocus() } }
                 }
-                val words = state.text.toString().split(Regex("\\s+")).count { it.isNotBlank() }
-                if (words > 0) Text(if (words == 1) "1 word" else "$words words", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
+                val written = state.text.toString()
+                val stats = remember(written) { NoteStats.of(written) }
+                if (stats.words > 0) Text(stats.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
                 Backlinks(library.backlinks(path), onOpen = { flush(); onOpenLink(it, "") })
             }
         }
@@ -422,6 +432,35 @@ fun NoteEditor(
         },
         dismissButton = { TextButton(onClick = { showingHistory = false }) { Text("Close") } },
     )
+    outline?.let { headings ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { outline = null },
+            title = { Text("Outline") },
+            text = {
+                Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
+                    if (headings.isEmpty()) Text("No headings yet. Start a line with # to make one.")
+                    headings.forEach { h ->
+                        Text(
+                            h.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable {
+                                outline = null
+                                if (reading) {
+                                    // Cleared first, so choosing the same heading twice still goes there.
+                                    jumpTo = null
+                                    scope.launch { androidx.compose.runtime.withFrameNanos {}; jumpTo = h.line }
+                                } else {
+                                    val at = Outline.offset(state.text.toString(), h.line)
+                                    state.edit { selection = TextRange(at) }
+                                    runCatching { focus.requestFocus() }
+                                }
+                            }.padding(start = 12.dp * (h.level - 1), top = 10.dp, bottom = 10.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { outline = null }) { Text("Close") } },
+        )
+    }
     if (showWhere) androidx.compose.material3.AlertDialog(
         onDismissRequest = { showWhere = false },
         title = { Text("Where this note is") },
@@ -443,6 +482,54 @@ fun NoteEditor(
         moving = false
         flush()
         vm.move(path, folder, note.title) { onPathChanged(it.path) }
+    }
+}
+
+/** Finds words in the note, and replaces them. It sits just above the keyboard. */
+@Composable
+private fun FindBar(state: TextFieldState, note: FocusRequester, onClose: () -> Unit) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var with by rememberSaveable { mutableStateOf("") }
+    val text = state.text.toString()
+    val found = remember(text, query) { TextFind.matches(text, query) }
+    val here = found.indexOfFirst { it.first == state.selection.min && it.last + 1 == state.selection.max }
+    val box = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { box.requestFocus() } }
+    fun show(index: Int) {
+        val m = found.getOrNull(index) ?: return
+        state.edit { selection = TextRange(m.first, m.last + 1) }
+        // Only a field with the focus shows what's selected and scrolls to it.
+        runCatching { note.requestFocus() }
+    }
+    fun next() = show(if (here >= 0) TextFind.step(found, here, 1) else TextFind.nearest(found, state.selection.max))
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                query, { query = it }, placeholder = { Text("Find") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { next() }),
+                modifier = Modifier.weight(1f).focusRequester(box).semantics { contentDescription = "Find in note" },
+            )
+            TextButton(onClick = onClose) { Text("Done") }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                when { query.isEmpty() -> ""; found.isEmpty() -> "Not found"; here >= 0 -> "${here + 1} of ${found.size}"; else -> "${found.size} found" },
+                style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f),
+            )
+            TextButton(enabled = found.isNotEmpty(), onClick = { show(TextFind.step(found, if (here >= 0) here else TextFind.nearest(found, state.selection.min), -1)) }) { Text("Previous") }
+            TextButton(enabled = found.isNotEmpty(), onClick = { next() }) { Text("Next") }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(with, { with = it }, placeholder = { Text("Replace with") }, singleLine = true, modifier = Modifier.weight(1f).semantics { contentDescription = "Replace with" })
+            TextButton(enabled = here >= 0, onClick = {
+                val m = found[here]
+                state.edit { replace(m.first, m.last + 1, with); selection = TextRange(m.first + with.length) }
+            }) { Text("Replace") }
+            TextButton(enabled = found.isNotEmpty(), onClick = {
+                val changed = TextFind.replaceAll(text, query, with).first
+                state.edit { replace(0, length, changed) }
+            }) { Text("All") }
+        }
     }
 }
 

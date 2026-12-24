@@ -14,5 +14,9 @@ object Prefs {
     fun tourSeen(context: Context): Boolean = prefs(context).getBoolean("tour-seen", false)
     fun setTourSeen(context: Context) = prefs(context).edit().putBoolean("tour-seen", true).apply()
 
+    /** The order notes are listed in, by name. */
+    fun noteSort(context: Context): String? = prefs(context).getString("note-sort", null)
+    fun setNoteSort(context: Context, name: String) = prefs(context).edit().putString("note-sort", name).apply()
+
     fun setSnoozeMinutes(context: Context, minutes: Int) = prefs(context).edit().putInt("snooze", minutes).apply()
 }

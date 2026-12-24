@@ -1,0 +1,11 @@
+[
+  {"title": "Type a time in a reminder", "body": "Write \"call mum tomorrow 5pm\" or \"bins every other tuesday\" and tap once to set it."},
+  {"title": "Repeats that fit", "body": "Every 2 weeks, every 3 months, or only on the days you choose. Update Squill on all your devices, as older versions ring on the plain repeat."},
+  {"title": "Find reminders, and undo", "body": "Search them, and take back a tick or a delete, on the phone and the computer."},
+  {"title": "Better note search", "body": "Narrow it down with tag:, folder:, title:, is:todo or \"exact words\", and see the part that matched. Sort notes by date or name."},
+  {"title": "Find and replace, and an outline", "body": "Look for words inside a note, change them all, or jump to a heading. Callouts and ==highlights== show in reading view."},
+  {"title": "Tidy shapes", "body": "Hold the pen still at the end of a stroke to turn it into a clean line, circle or box. Undo brings back your own."},
+  {"title": "Slide layouts and themes", "body": "Six layouts, six colour themes, and lines that help things line up as you drag."},
+  {"title": "A quicker computer app", "body": "Ctrl+P goes to any note or command, F1 lists the shortcuts, and there's a trash, a web page export and find in a note."},
+  {"title": "Safer notes", "body": "Words typed during a sync, a failed save or a clash between devices are kept, and renaming a note updates more kinds of link."}
+]

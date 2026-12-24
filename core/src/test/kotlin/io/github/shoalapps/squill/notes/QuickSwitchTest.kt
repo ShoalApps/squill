@@ -38,16 +38,16 @@ class QuickSwitchTest {
     }
 
     @Test fun findingGoesRoundBothWays() {
-        val at = FindText.all("Aa bb AA", "aa")
+        val at = TextFind.matches("Aa bb AA", "aa")
         assertEquals(listOf(0..1, 6..7), at)
-        assertEquals(listOf(0..1), FindText.all("aaa", "aa"))
-        assertTrue(FindText.all("abc", "").isEmpty())
-        assertEquals(1, FindText.nearest(at, 1))
-        assertEquals(0, FindText.nearest(at, 8))
-        assertEquals(0, FindText.step(at, 1, 1))
-        assertEquals(1, FindText.step(at, 0, -1))
-        assertEquals(-1, FindText.step(emptyList(), 0, 1))
-        assertEquals(-1, FindText.nearest(emptyList(), 0))
+        assertEquals(listOf(0..1), TextFind.matches("aaa", "aa"))
+        assertTrue(TextFind.matches("abc", "").isEmpty())
+        assertEquals(1, TextFind.nearest(at, 1))
+        assertEquals(0, TextFind.nearest(at, 8))
+        assertEquals(0, TextFind.step(at, 1, 1))
+        assertEquals(1, TextFind.step(at, 0, -1))
+        assertEquals(-1, TextFind.step(emptyList(), 0, 1))
+        assertEquals(-1, TextFind.nearest(emptyList(), 0))
     }
 
     @Test fun aWindowComesBackWhereItWasUnlessTheScreenHasGone() {
