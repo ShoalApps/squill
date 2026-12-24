@@ -17,16 +17,20 @@ jobs:
         include:
           - os: ubuntu-latest
             task: packageDeb createDistributable
+            java: temurin
           - os: windows-latest
             task: packageMsi
+            java: temurin
           - os: macos-latest
             task: packageDmg
+            # The Mac runners have no Temurin 21 of their own, and downloading it needs a service that can be offline.
+            java: zulu
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
         with:
-          distribution: temurin
+          distribution: ${{ matrix.java }}
           java-version: 21
       - uses: gradle/actions/setup-gradle@v6
       - name: Build
@@ -43,7 +47,7 @@ jobs:
           for f in deb/*.deb; do [ -f "$f" ] && cp "$f" "$GITHUB_WORKSPACE/out/CuttleNotes-linux.deb"; done
           for f in msi/*.msi; do [ -f "$f" ] && cp "$f" "$GITHUB_WORKSPACE/out/CuttleNotes-windows.msi"; done
           for f in dmg/*.dmg; do [ -f "$f" ] && cp "$f" "$GITHUB_WORKSPACE/out/CuttleNotes-mac.dmg"; done
-          if [ -d app/CuttleNotes ]; then tar -C app -czf "$GITHUB_WORKSPACE/out/CuttleNotes-linux.tar.gz" CuttleNotes; fi
+          if [ "$RUNNER_OS" = Linux ]; then tar -C app -czf "$GITHUB_WORKSPACE/out/CuttleNotes-linux.tar.gz" CuttleNotes; fi
           # The names from before the app was renamed, which older links still use.
           cd "$GITHUB_WORKSPACE/out"
           for f in CuttleNotes-*; do cp "$f" "Squill-${f#CuttleNotes-}"; done
