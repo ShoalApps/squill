@@ -10,7 +10,7 @@ Notes, links and reminders, as ordinary files on your phone. A Material You note
 - Link notes with `[[double brackets]]`, follow them, see what links back, and watch it all join up in the graph
 - Rename or move a note and every link to it is updated
 - Pin a note or checklist to your home screen and tick things off right there. Locked notes stay hidden
-- Keep-style cards: pins, colours, checklists you can tick, tags and search across everything
+- Keep-style cards: pins, colours, checklists you can tick right on the card, tags and search across everything
 - Search with `tag:`, `folder:`, `title:`, `is:todo`, `is:pinned`, "exact words" and a minus to leave things out, and sort by date or name
 - Find and replace in a note, an outline of its headings, word counts, callouts and ==highlights==
 - Reading and writing views, a formatting bar, undo and redo, tables and code blocks

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -42,9 +45,9 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -60,13 +63,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.shoalapps.squill.Prefs
 import io.github.shoalapps.squill.R
+
+/** How many of a note's tasks can be ticked from its card. The rest are a tap away. */
+private const val CARD_TASKS = 5
 
 /** What a dialog on this screen is asking for. */
 private sealed interface Ask {
@@ -165,15 +173,25 @@ fun NotesScreen(
                 title = {
                     if (searching) {
                         OutlinedTextField(query, { query = it }, placeholder = { Text("Search your notes") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(end = 8.dp))
+                    } else if (tag == null && folder.isEmpty()) {
+                        Surface(
+                            onClick = { searching = true }, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth().padding(end = 4.dp).semantics { contentDescription = "Search" },
+                        ) {
+                            Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Search your notes", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
                     } else {
-                        Text(tag?.let { "#$it" } ?: folder.substringAfterLast('/').ifEmpty { "Notes" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(tag?.let { "#$it" } ?: folder.substringAfterLast('/'), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 actions = {
                     if (searching) {
                         if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, contentDescription = "Clear search") }
                     } else {
-                        IconButton(onClick = { searching = true }) { Icon(Icons.Default.Search, contentDescription = "Search") }
+                        if (tag != null || folder.isNotEmpty()) IconButton(onClick = { searching = true }) { Icon(Icons.Default.Search, contentDescription = "Search") }
                         IconButton(onClick = { vm.today { onOpen(it.path) } }) { Icon(painterResource(R.drawable.ic_today), contentDescription = "Today's note") }
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More") }
@@ -192,29 +210,28 @@ fun NotesScreen(
             )
         },
         floatingActionButton = {
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box {
-                    SmallFloatingActionButton(onClick = { newMenu = true }) { Icon(Icons.Default.Add, contentDescription = "New checklist, drawing, painting or presentation") }
-                    DropdownMenu(newMenu, { newMenu = false }) {
-                        DropdownMenuItem({ Text("New checklist") }, onClick = { newMenu = false; vm.create(folder, "Checklist", "- [ ] ") { onOpen(it.path) } }, leadingIcon = { Icon(painterResource(R.drawable.ic_checklist), null) })
-                        DropdownMenuItem({ Text("New drawing") }, onClick = { newMenu = false; vm.createSketch(folder, "Drawing") { onOpen(it) } }, leadingIcon = { Icon(painterResource(R.drawable.ic_brush), null) })
-                        DropdownMenuItem({ Text("New painting") }, onClick = { newMenu = false; vm.createPainting(folder, "Painting") { onOpen(it) } }, leadingIcon = { Icon(painterResource(R.drawable.ic_palette), null) })
-                        DropdownMenuItem({ Text("New presentation") }, onClick = { newMenu = false; vm.createDeck(folder, "Presentation") { onOpen(it) } }, leadingIcon = { Icon(painterResource(R.drawable.ic_slides), null) })
-                    }
-                }
+            Box {
                 ExtendedFloatingActionButton(
-                    onClick = { vm.create(folder, "Untitled") { onOpen(it.path) } },
-                    modifier = Modifier.semantics { contentDescription = "New note" },
+                    onClick = { newMenu = true },
+                    // The button's own label is hidden from screen readers, so name it for them.
+                    modifier = Modifier.semantics { contentDescription = "New" },
                     icon = { Icon(Icons.Default.Add, null) },
-                    text = { Text("New note") },
+                    text = { Text("New") },
                 )
+                DropdownMenu(newMenu, { newMenu = false }) {
+                    DropdownMenuItem({ Text("New note") }, onClick = { newMenu = false; vm.create(folder, "Untitled") { onOpen(it.path) } }, leadingIcon = { Icon(painterResource(R.drawable.ic_note), null) })
+                    DropdownMenuItem({ Text("New checklist") }, onClick = { newMenu = false; vm.create(folder, "Checklist", "- [ ] ") { onOpen(it.path) } }, leadingIcon = { Icon(painterResource(R.drawable.ic_checklist), null) })
+                    DropdownMenuItem({ Text("New drawing") }, onClick = { newMenu = false; vm.createSketch(folder, "Drawing") { onOpen(it) } }, leadingIcon = { Icon(painterResource(R.drawable.ic_brush), null) })
+                    DropdownMenuItem({ Text("New painting") }, onClick = { newMenu = false; vm.createPainting(folder, "Painting") { onOpen(it) } }, leadingIcon = { Icon(painterResource(R.drawable.ic_palette), null) })
+                    DropdownMenuItem({ Text("New presentation") }, onClick = { newMenu = false; vm.createDeck(folder, "Presentation") { onOpen(it) } }, leadingIcon = { Icon(painterResource(R.drawable.ic_slides), null) })
+                }
             }
         },
     ) { padding ->
         LazyVerticalStaggeredGrid(
             columns = StaggeredGridCells.Adaptive(160.dp),
             modifier = Modifier.padding(padding).fillMaxSize(),
-            contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 160.dp),
+            contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 96.dp),
             verticalItemSpacing = 8.dp,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -320,6 +337,7 @@ fun NotesScreen(
                 Column(Modifier.fillMaxWidth().padding(vertical = 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(painterResource(R.drawable.ic_launcher_mono), null, Modifier.size(120.dp), tint = MaterialTheme.colorScheme.primary)
                     Text(if (filtering) "Nothing found" else "Nothing inked here yet", style = MaterialTheme.typography.titleLarge)
+                    if (!filtering) Text("Tap New to start.", style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
@@ -370,7 +388,9 @@ private fun NoteCard(
     val note = info.note
     val colour = NoteColours.background(note.colour)
     // While searching, the part that was found says more than the start of the note.
-    val excerpt = remember(info, search) { search.snippet(note.body) ?: info.excerpt }
+    val found = remember(info, search) { search.snippet(note.body) }
+    val excerpt = found ?: info.excerpt
+    val tasks = remember(info, found) { if (found != null || info.tasks == 0) emptyList() else WidgetLines.parse(note.body).filter { it.checked != null }.take(CARD_TASKS) }
     Box {
         Card(
             colors = CardDefaults.cardColors(containerColor = colour ?: MaterialTheme.colorScheme.surfaceContainerLow),
@@ -386,6 +406,21 @@ private fun NoteCard(
                 if (excerpt.isNotBlank()) {
                     Spacer(Modifier.height(6.dp))
                     Text(excerpt, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 8, overflow = TextOverflow.Ellipsis)
+                }
+                tasks.forEach { t ->
+                    val done = t.checked == true
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                            .toggleable(done, role = Role.Checkbox) { onBeforeChange(note.path); vm.tick(note.path, t) },
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Checkbox(done, null)
+                        Text(
+                            t.text, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            textDecoration = if (done) TextDecoration.LineThrough else null,
+                            color = if (done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
                 if (info.tasks > 0) {
                     Spacer(Modifier.height(6.dp))

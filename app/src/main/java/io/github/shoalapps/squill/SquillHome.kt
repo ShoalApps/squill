@@ -9,19 +9,17 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.WideNavigationRail
+import androidx.compose.material3.WideNavigationRailItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -252,9 +250,9 @@ fun SquillHome(reminders: RemindersViewModel, notes: NotesViewModel) {
         }
         if (wide) {
             Row(Modifier.fillMaxSize()) {
-                NavigationRail(Modifier.windowInsetsPadding(WindowInsets.statusBars)) {
+                WideNavigationRail {
                     Tab.entries.forEach { t ->
-                        NavigationRailItem(tab == t, { select(t) }, icon = { iconFor(t) }, label = { Text(t.label) })
+                        WideNavigationRailItem(selected = tab == t, onClick = { select(t) }, icon = { iconFor(t) }, label = { Text(t.label) }, railExpanded = false)
                     }
                 }
                 body(Modifier.weight(1f).fillMaxHeight())
@@ -264,9 +262,9 @@ fun SquillHome(reminders: RemindersViewModel, notes: NotesViewModel) {
             val writing = tab == Tab.NOTES && openPath != null
             Scaffold(
                 bottomBar = {
-                    if (!writing) NavigationBar {
+                    if (!writing) ShortNavigationBar {
                         Tab.entries.forEach { t ->
-                            NavigationBarItem(tab == t, { select(t) }, icon = { iconFor(t) }, label = { Text(t.label) })
+                            ShortNavigationBarItem(selected = tab == t, onClick = { select(t) }, icon = { iconFor(t) }, label = { Text(t.label) })
                         }
                     }
                 },
