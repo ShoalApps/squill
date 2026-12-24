@@ -340,6 +340,71 @@ class SyncFlowTest {
         assertEquals(1, sync().pushed)
     }
 
+    /** Runs [edit] on the phone once the files have been compared and copied, but before the sync has ended. */
+    private fun syncWhile(edit: () -> Unit): SyncProtocol.Result {
+        // The hook is only called when there's a reminder to bring in.
+        ReminderStore(desk).update { it + io.github.shoalapps.squill.Reminder(System.nanoTime(), "Tea", whenMillis = System.currentTimeMillis() + 3_600_000) }
+        return SyncProtocol.sync(phone, phonePeers, phonePeers.peers().single(), phonePeers.selfId, "Phone", beforeReminders = { edit() })
+    }
+
+    @Test fun whatsTypedDuringASyncIsNotReplacedByTheNextOne() {
+        write(phone, "A.md", "first words")
+        syncWhile { write(phone, "A.md", "first words, and more", System.currentTimeMillis() + 5000) }
+        assertEquals("first words", read(desk, "A.md"))
+        assertEquals(1, sync().pushed)
+        assertEquals("first words, and more", read(phone, "A.md"))
+        assertEquals("first words, and more", read(desk, "A.md"))
+    }
+
+    @Test fun anEditMadeWhileANewerVersionArrivesIsKeptAsWell() {
+        write(phone, "A.md", "start")
+        write(phone, "B.md", "start")
+        sync()
+        write(phone, "A.md", "pushed first")
+        write(desk, "B.md", "from the desk")
+        // The desk is told of A before the phone asks for B, so this lands in between.
+        server.onChange = { server.onChange = {}; write(phone, "B.md", "typed on the phone", System.currentTimeMillis() + 5000) }
+        sync()
+        assertEquals("typed on the phone", read(phone, "B.md"))
+        assertEquals(1, sync().conflicts)
+        listOf(phone, desk).forEach { v ->
+            assertEquals(setOf("typed on the phone", "from the desk"), v.notes().filter { it.title.startsWith("B") }.map { it.body }.toSet())
+        }
+        assertEquals(0, sync().total)
+    }
+
+    @Test fun aStrayHiddenFileDoesNotStopTheRest() {
+        write(desk, "._A.md", "made by a Mac")
+        write(desk, "A.md", "real")
+        assertEquals(1, sync().pulled)
+        assertEquals("real", read(phone, "A.md"))
+    }
+
+    @Test fun aConflictOnAVeryLongNameStillSettles() {
+        val name = "海".repeat(66) + ".md"
+        write(phone, name, "phone")
+        write(desk, name, "desk", System.currentTimeMillis() - 60_000)
+        assertEquals(1, sync().conflicts)
+        assertEquals(2, phone.notes().size)
+        assertEquals(0, sync().total)
+    }
+
+    @Test fun lockedNotesAreNeverComparedWhileSealed() {
+        write(phone, "A.md", "x")
+        sync()
+        phone.convert(PasswordKey.create(File(phone.root, LockedNotes.ALL_NOTES_KEY), "password"))
+        val key = phone.cipher
+        phone.cipher = null
+        assertTrue(runCatching { sync() }.isFailure)
+        phone.cipher = key
+        assertEquals(0, sync().total)
+    }
+
+    @Test fun aDeviceForgottenDuringASyncStaysForgotten() {
+        syncWhile { phonePeers.remove(peer.id) }
+        assertTrue(phonePeers.peers().isEmpty())
+    }
+
     @Test fun aRenameIsASafeDeleteAndAdd() {
         write(phone, "Old.md", "words")
         sync()

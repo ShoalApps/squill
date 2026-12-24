@@ -9,7 +9,10 @@ sealed interface Block {
     data class Bullet(val indent: Int, val text: String, override val line: Int) : Block
     data class Numbered(val indent: Int, val number: Int, val text: String, override val line: Int) : Block
     data class Task(val indent: Int, val done: Boolean, val text: String, override val line: Int) : Block
-    data class Quote(val text: String, override val line: Int) : Block
+    /** A callout is a quote whose first line marks it as one. It has a [kind], such as "tip", a [title], and the rest as its [body]. */
+    data class Quote(val text: String, override val line: Int, val kind: String? = null, val title: String = "") : Block {
+        val body: String get() = if (kind == null) text else text.substringAfter('\n', "")
+    }
     data class Code(val language: String, val text: String, override val line: Int) : Block
     data class Table(val header: List<String>, val rows: List<List<String>>, override val line: Int) : Block
     data class Rule(override val line: Int) : Block
@@ -30,6 +33,7 @@ data class Inline(
     val note: String? = null,
     /** The tag this run is, without its #. */
     val tag: String? = null,
+    val highlight: Boolean = false,
 )
 
 object Markdown {
@@ -40,6 +44,10 @@ object Markdown {
     private val rule = Regex("^\\s*([-*_])(\\s*\\1){2,}\\s*$")
     private val embed = Regex("^\\s*!\\[\\[([^\\]|]+\\.(?:svg|ora))(?:\\|[^\\]]*)?]]\\s*$", RegexOption.IGNORE_CASE)
     private val tableDivider = Regex("^\\s*\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?\\s*$")
+
+    private val cellEnd = Regex("(?<!\\\\)\\|")
+    private val noteFile = Regex("(.+)\\.md(#.*)?", RegexOption.IGNORE_CASE)
+    private val callout = Regex("\\[!([A-Za-z0-9_-]+)][+-]?\\s*(.*)")
 
     fun parse(text: String): List<Block> {
         val lines = text.split('\n')
@@ -83,7 +91,13 @@ object Markdown {
                     while (i < lines.size && lines[i].trimStart().startsWith(">")) {
                         body += lines[i++].trimStart().removePrefix(">").removePrefix(" ").trimEnd('\r')
                     }
-                    blocks += Block.Quote(body.joinToString("\n"), start)
+                    // > [!tip] Title, as Obsidian and GitHub write a callout.
+                    val m = callout.matchEntire(body.first().trim())
+                    blocks += if (m == null) Block.Quote(body.joinToString("\n"), start)
+                    else {
+                        val kind = m.groupValues[1].lowercase()
+                        Block.Quote(body.joinToString("\n"), start, kind, m.groupValues[2].ifBlank { kind.replace('-', ' ').replaceFirstChar { it.uppercase() } })
+                    }
                 }
                 line.contains('|') && i + 1 < lines.size && tableDivider.matches(lines[i + 1].trimEnd('\r')) && lines[i + 1].contains('-') -> {
                     val start = i
@@ -114,7 +128,11 @@ object Markdown {
 
     private fun indentOf(space: String) = space.replace("\t", "    ").length / 2
 
-    private fun cells(line: String) = line.trim().removePrefix("|").removeSuffix("|").split('|').map { it.trim() }
+    /** A pipe written \| belongs to the cell, which is how a table holds [[Note\|a name]]. */
+    private fun cells(line: String): List<String> {
+        val row = line.trim().removePrefix("|").let { if (it.endsWith("\\|")) it else it.removeSuffix("|") }
+        return row.split(cellEnd).map { it.replace("\\|", "|").trim() }
+    }
 
     /** Splits a line of text into styled runs. Anything that doesn't close stays as plain text. */
     fun inlines(text: String): List<Inline> {
@@ -155,8 +173,8 @@ object Markdown {
                     if (end > close) {
                         flush()
                         val target = s.substring(close + 2, end).trim()
-                        val link = if (target.endsWith(".md", ignoreCase = true) && "://" !in target) style.copy(note = target.removeSuffix(".md").removeSuffix(".MD"))
-                        else style.copy(url = target)
+                        val file = noteFile.matchEntire(target)?.takeIf { "://" !in target }
+                        val link = if (file != null) style.copy(note = Links.decode(file.groupValues[1]) + file.groupValues[2]) else style.copy(url = target)
                         scan(s.substring(i + 1, close), link, out)
                         i = end + 1
                         continue
@@ -169,6 +187,15 @@ object Markdown {
                     flush()
                     scan(s.substring(i + 3, end), style.copy(bold = true, italic = true), out)
                     i = end + 3
+                    continue
+                }
+            }
+            if (s.startsWith("==", i) && wordStart(i) && i + 2 < s.length && !s[i + 2].isWhitespace() && s[i + 2] != '=') {
+                val end = s.indexOf("==", i + 3)
+                if (end > 0 && !s[end - 1].isWhitespace() && (end + 2 == s.length || !s[end + 2].isLetterOrDigit())) {
+                    flush()
+                    scan(s.substring(i + 2, end), style.copy(highlight = true), out)
+                    i = end + 2
                     continue
                 }
             }
@@ -226,7 +253,7 @@ object Markdown {
                 is Block.Paragraph -> b.text
                 is Block.Bullet -> b.text
                 is Block.Numbered -> b.text
-                is Block.Quote -> b.text
+                is Block.Quote -> listOf(b.title, b.body).filter { it.isNotEmpty() }.joinToString("\n")
                 is Block.Code -> b.text
                 else -> null
             }

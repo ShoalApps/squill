@@ -75,6 +75,7 @@ object Docx {
             if (i.bold) append("<w:b/>")
             if (i.italic) append("<w:i/>")
             if (i.strike) append("<w:strike/>")
+            if (i.highlight) append("<w:highlight w:val=\"yellow\"/>")
             if (i.code) append("<w:rFonts w:ascii=\"Courier New\" w:hAnsi=\"Courier New\"/>")
             if (i.url != null) append("<w:color w:val=\"0563C1\"/><w:u w:val=\"single\"/>")
             append("</w:rPr><w:t xml:space=\"preserve\">").append(esc(text)).append("</w:t></w:r>")
@@ -96,7 +97,8 @@ object Docx {
                     is Block.Bullet -> para("ListParagraph", runs(b.text), numbering(1, b.indent))
                     is Block.Numbered -> para("ListParagraph", runs(b.text), numbering(2, b.indent))
                     is Block.Task -> para("ListParagraph", run(if (b.done) "☑ " else "☐ ", Inline("")) + runs(b.text), numbering(0, b.indent).ifEmpty { "" })
-                    is Block.Quote -> b.text.split('\n').joinToString("") { para("Quote", runs(it)) }
+                    is Block.Quote -> (if (b.kind == null) "" else para("Quote", run(Markdown.inlines(b.title).joinToString("") { it.text }, Inline("", bold = true)))) +
+                        (if (b.kind != null && b.body.isEmpty()) "" else b.body.split('\n').joinToString("") { para("Quote", runs(it)) })
                     is Block.Code -> b.text.split('\n').joinToString("") { para("Code", run(it, Inline("", code = true))) }
                     is Block.Rule -> "<w:p><w:pPr><w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"1\" w:color=\"auto\"/></w:pBdr></w:pPr></w:p>"
                     is Block.Embed -> para(null, run("[Drawing: ${b.target.removeSuffix(".svg")}]", Inline("", italic = true)))
@@ -213,6 +215,8 @@ object Docx {
         var counter = HashMap<Int, Int>()
         var row: MutableList<String>? = null
         var table: MutableList<List<String>>? = null
+        // A table inside a cell is read as that cell's text: Markdown can't put one in another.
+        var tables = 0
         fun flushRun() {
             if (text.isEmpty()) return
             var t = text.toString()
@@ -246,8 +250,8 @@ object Docx {
                     "w:hyperlink" -> url = links[p.getAttributeValue(null, "r:id")]
                     "w:br", "w:cr" -> if (inRun) text.append(' ')
                     "w:tab" -> if (inRun) text.append(' ')
-                    "w:tbl" -> table = mutableListOf()
-                    "w:tr" -> row = mutableListOf()
+                    "w:tbl" -> if (++tables == 1) table = mutableListOf()
+                    "w:tr" -> if (tables == 1) row = mutableListOf()
                 }
                 XmlPullParser.TEXT -> if (inText && p.text != null) text.append(p.text)
                 XmlPullParser.END_TAG -> when (p.name) {
@@ -287,9 +291,9 @@ object Docx {
                             }
                         }
                     }
-                    "w:tc" -> row?.let { r -> if (r.isNotEmpty()) r[r.lastIndex] = r.last().removeSuffix("\u0000") }
-                    "w:tr" -> { row?.let { table?.add(it.map { c -> c.replace("|", "\\|") }) }; row = null }
-                    "w:tbl" -> {
+                    "w:tc" -> if (tables == 1) row?.let { r -> if (r.isNotEmpty()) r[r.lastIndex] = r.last().removeSuffix("\u0000") }
+                    "w:tr" -> if (tables == 1) { row?.let { table?.add(it.map { c -> c.replace("|", "\\|") }) }; row = null }
+                    "w:tbl" -> if (--tables == 0) {
                         val rows = table.orEmpty()
                         table = null
                         if (rows.isNotEmpty()) {

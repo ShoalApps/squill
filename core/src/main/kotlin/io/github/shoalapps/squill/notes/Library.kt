@@ -47,9 +47,10 @@ data class Library(
 
     fun graph(showUnwritten: Boolean) = Graph.of(notes.associate { it.note.path to it.links }, showUnwritten)
 
-    /** The drawing an embed means, nearest the top if two folders share the name. */
-    fun sketch(name: String): SketchInfo? = sketches.filter {
-        it.path.equals(name, ignoreCase = true) || it.path.substringAfterLast('/').equals(name.substringAfterLast('/'), ignoreCase = true)
-    }.minByOrNull { it.path.count { c -> c == '/' } }
+    /** The drawing an embed means: its full path if that's what it says, or else the one nearest the top with that name. */
+    fun sketch(name: String): SketchInfo? = Links.resolveEmbed(name, sketches.map { it.path })?.let { path -> sketches.first { it.path == path } }
+
+    /** The same, for a painting. */
+    fun painting(name: String): PaintingInfo? = Links.resolveEmbed(name, paintings.map { it.path })?.let { path -> paintings.first { it.path == path } }
 }
 
