@@ -1,6 +1,7 @@
 package io.github.shoalapps.squill.sync
 
 import io.github.shoalapps.squill.notes.Vault
+import io.github.shoalapps.squill.notes.shortName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
@@ -56,8 +57,10 @@ object SyncPlan {
     /** "Boats (from Laptop).md", numbered if that's taken too. */
     fun conflictName(path: String, device: String, taken: (String) -> Boolean): String {
         val ext = path.substringAfterLast('.', "")
-        val stem = path.removeSuffix(".$ext")
-        val who = device.replace(Regex("[\\\\/:*?\"<>|#^\\[\\]\\n\\r\\t]"), " ").trim().ifEmpty { "other device" }
+        val folder = path.substringBeforeLast('/', "").let { if (it.isEmpty()) "" else "$it/" }
+        val who = device.replace(Regex("[\\\\/:*?\"<>|#^\\[\\]\\n\\r\\t]"), " ").trim().take(40).ifEmpty { "other device" }
+        // A long name leaves room for this, or the copy couldn't be written and sync would never finish.
+        val stem = folder + shortName(path.substringAfterLast('/').removeSuffix(".$ext"), 200, 200 - who.toByteArray().size)
         var candidate = "$stem (from $who).$ext"
         var n = 2
         while (taken(candidate)) candidate = "$stem (from $who $n).$ext"
@@ -84,6 +87,8 @@ class Manifest(private val vault: Vault) {
     private val serializer = ListSerializer(FileState.serializer())
 
     fun scan(): Map<String, FileState> {
+        // Sealed files would hash as something else entirely, and look as if every note had changed.
+        if (vault.isLocked) throw SyncException("Those notes are locked")
         val known = runCatching { json.decodeFromString(serializer, store.readText()) }.getOrDefault(emptyList()).associateBy { it.path }
         val out = HashMap<String, FileState>()
         vault.stats().forEach { s ->

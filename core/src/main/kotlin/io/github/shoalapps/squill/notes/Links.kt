@@ -28,7 +28,10 @@ object Links {
     }
 
     /** Takes off a #heading and any .md, so that a link's target can be matched against note names. */
-    private fun clean(target: String) = target.substringBefore('#').trim().removeSuffix(".md").trim('/')
+    internal fun clean(target: String) = target.substringBefore('#').trim().removeSuffix(".md").replace(upwards, "").trim('/')
+
+    /** Other apps write links from the note's own folder, such as ../Ideas/Boats. */
+    private val upwards = Regex("^(\\.{1,2}/)+")
 
     /** The note a link means. Build a [Resolver] instead when looking up many. */
     fun resolve(target: String, paths: Collection<String>): String? = Resolver(paths).resolve(target)
@@ -61,23 +64,8 @@ object Links {
     }
 
     /** Points links in [text] at a note's new name, leaving code, headings and aliases alone. */
-    fun retarget(text: String, oldPath: String, newPath: String, paths: Collection<String>): String {
-        val resolver = Resolver(paths)
-        val oldName = oldPath.removeSuffix(".md")
-        val newName = newPath.removeSuffix(".md")
-        val code = codeRanges(text)
-        return wikiLink.replace(text) { m ->
-            val at = m.range.first
-            if (code.any { at in it }) return@replace m.value
-            val target = m.groupValues[1]
-            if (resolver.resolve(target) != oldPath) return@replace m.value
-            // Keep the style it was written in: a bare name stays a bare name if that still works.
-            val written = clean(target)
-            val replacement = if ("/" in written) newName else newName.substringAfterLast('/')
-            val heading = target.substringAfter('#', "").let { if (it.isEmpty()) "" else "#$it" }
-            "[[$replacement$heading${m.groupValues[2]}]]"
-        }
-    }
+    fun retarget(text: String, oldPath: String, newPath: String, paths: Collection<String>): String =
+        LinkMoves(mapOf(oldPath to newPath), paths).apply(text)
 
     /** The text with a link to [target] added at the end, unless it already links there. */
     fun addLink(text: String, target: String, resolver: Resolver? = null): String {
@@ -94,14 +82,18 @@ object Links {
         return text.removeSuffix(link).trimEnd().let { if (it.isEmpty()) "" else "$it\n" }
     }
 
-    /** Points ![[embeds]] of a drawing at its new name. */
-    fun retargetEmbed(text: String, oldName: String, newName: String): String =
-        Regex("!\\[\\[" + Regex.escape(oldName) + "((?:\\|[^\\]]*)?)]]", RegexOption.IGNORE_CASE).replace(text) { "![[" + newName + it.groupValues[1] + "]]" }
+    /** The drawing or painting an ![[embed]] means: a full path wins, then the name nearest the top. */
+    fun resolveEmbed(target: String, paths: Collection<String>): String? = paths.firstOrNull { it == target }
+        ?: paths.firstOrNull { it.equals(target, ignoreCase = true) }
+        ?: paths.filter { it.substringAfterLast('/').equals(target.substringAfterLast('/'), ignoreCase = true) }
+            .minWithOrNull(compareBy({ it.count { c -> c == '/' } }, { it }))
 
-    private val wikiLink = Regex("\\[\\[([^\\]|\\n]+)(\\|[^\\]\\n]*)?]]")
+    /** A [Markdown](link.md)'s target as a name: spaces and brackets arrive as %20 and the like. */
+    internal fun decode(target: String): String =
+        if ('%' !in target) target else runCatching { java.net.URLDecoder.decode(target.replace("+", "%2B"), "UTF-8") }.getOrDefault(target)
 
     /** Where the fenced code blocks and `inline code` are. */
-    private fun codeRanges(text: String): List<IntRange> {
+    internal fun codeRanges(text: String): List<IntRange> {
         val ranges = mutableListOf<IntRange>()
         var pos = 0
         var fence: String? = null
@@ -126,6 +118,73 @@ object Links {
         if (fence != null) ranges += fenceStart..text.length
         return ranges
     }
+}
+
+/**
+ * Keeps links meaning the same notes when some of them move. [moves] is each old path and its new one, and
+ * [paths] is every note as it was before. Make one and use it on every note: working out names is the slow part.
+ */
+class LinkMoves(private val moves: Map<String, String>, paths: Collection<String>) {
+    private val before = Links.Resolver(paths)
+    private val after = Links.Resolver(paths.map { moves[it] ?: it })
+
+    fun apply(text: String): String {
+        if (moves.isEmpty() || ("[[" !in text && "](" !in text)) return text
+        val code = Links.codeRanges(text)
+        val wiki = wikiLink.replace(text) { m ->
+            if (code.any { m.range.first in it }) return@replace m.value
+            val new = renamed(m.groupValues[1]) ?: return@replace m.value
+            "[[$new${heading(m.groupValues[1])}${m.groupValues[2]}]]"
+        }
+        val moved = Links.codeRanges(wiki)
+        return markdownLink.replace(wiki) { m ->
+            val target = m.groupValues[1]
+            if ("://" in target || moved.any { m.range.first in it }) return@replace m.value
+            val new = renamed(Links.decode(target)) ?: return@replace m.value
+            val escaped = new.replace("%", "%25").replace("(", "%28").replace(")", "%29").let { if (' ' in target) it else it.replace(" ", "%20") }
+            "]($escaped.md${m.groupValues[2]})"
+        }
+    }
+
+    /** What a link should say now, or null to leave it exactly as it is. */
+    private fun renamed(target: String): String? {
+        val meant = before.resolve(target) ?: return null
+        val now = moves[meant] ?: meant
+        // A note that hasn't moved only needs a new link if something else has taken its name.
+        if (meant !in moves && after.resolve(target) == meant) return null
+        val full = now.removeSuffix(".md")
+        val bare = full.substringAfterLast('/')
+        // Keep the style it was written in: a bare name stays a bare name if that still works.
+        return if ("/" !in Links.clean(target) && after.resolve(bare) == now) bare else full
+    }
+
+    private fun heading(target: String) = target.substringAfter('#', "").let { if (it.isEmpty()) "" else "#$it" }
+
+    private companion object {
+        val wikiLink = Regex("\\[\\[([^\\]|\\n]+)(\\|[^\\]\\n]*)?]]")
+        val markdownLink = Regex("]\\(([^()#\\n]+\\.md)(#[^()\\n]*)?\\)", RegexOption.IGNORE_CASE)
+    }
+}
+
+/** The same for ![[embeds]] of drawings and paintings, which go by file name. */
+class EmbedMoves(private val moves: Map<String, String>, private val before: Collection<String>) {
+    private val after = before.map { moves[it] ?: it }
+
+    fun apply(text: String): String {
+        if (moves.isEmpty() || "![[" !in text) return text
+        val code = Links.codeRanges(text)
+        return embed.replace(text) { m ->
+            if (code.any { m.range.first in it }) return@replace m.value
+            val target = m.groupValues[1].trim()
+            val meant = Links.resolveEmbed(target, before) ?: return@replace m.value
+            val now = moves[meant] ?: meant
+            if (meant !in moves && Links.resolveEmbed(target, after) == meant) return@replace m.value
+            val bare = now.substringAfterLast('/')
+            "![[${if ("/" !in target && Links.resolveEmbed(bare, after) == now) bare else now}${m.groupValues[2]}]]"
+        }
+    }
+
+    private companion object { val embed = Regex("!\\[\\[([^\\]|\\n]+\\.(?:svg|ora))(\\|[^\\]\\n]*)?]]", RegexOption.IGNORE_CASE) }
 }
 
 /** The notes and how they join up. A node with no [path] is a note that's linked to but not written yet. */

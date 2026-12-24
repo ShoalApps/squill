@@ -34,10 +34,23 @@ object NoteFile {
     }
 
     fun write(original: String?, body: String, pinned: Boolean, colour: String?): String {
-        val kept = original?.let { split(it).first }.orEmpty().filterNot { it.startsWith("pinned:") || it.startsWith("colour:") }
-        val front = kept + listOfNotNull("pinned: true".takeIf { pinned }, colour?.let { "colour: $it" })
-        return if (front.isEmpty()) body else "---\n" + front.joinToString("\n") + "\n---\n" + body
+        val had = original?.let { split(it).first }.orEmpty()
+        val added = listOfNotNull("pinned: true".takeIf { pinned }, colour?.let { "colour: $it" })
+        val (own, rest) = split(body)
+        val typed = own.isNotEmpty() && isProperties(own)
+        // Properties typed into the text itself join the note's own, rather than being written twice.
+        val merge = typed && (own == had || (had.isEmpty() && added.isNotEmpty()))
+        val front = (if (merge) own else had).filterNot { it.startsWith("pinned:") || it.startsWith("colour:") } + added
+        val text = if (merge) rest else body
+        if (front.any { it.isNotBlank() }) return "---\n" + front.joinToString("\n") + "\n---\n" + text
+        // Text between two rules would be read back as properties and vanish from the note.
+        return if (!merge && !typed && rest.length < body.removePrefix("\uFEFF").length) "---\n---\n$body" else text
     }
+
+    private val property = Regex("[^\\s:#-][^:]*:(\\s.*)?")
+    private val continued = Regex("\\s.*|#.*|-(\\s.*)?|")
+    private fun isProperties(lines: List<String>) =
+        lines.first { it.isNotBlank() }.matches(property) && lines.all { it.matches(property) || it.matches(continued) }
 
     private fun split(text: String): Pair<List<String>, String> {
         val clean = text.removePrefix("﻿")
@@ -45,7 +58,40 @@ object NoteFile {
         val start = clean.indexOf('\n') + 1
         val end = Regex("(?m)^---\\s*$").find(clean, start) ?: return emptyList<String>() to clean
         val after = clean.indexOf('\n', end.range.first).let { if (it < 0) clean.length else it + 1 }
-        return clean.substring(start, end.range.first).lines().filter { it.isNotBlank() } to clean.substring(after)
+        // Blank lines are kept, as they mean something inside a longer property.
+        val front = clean.substring(start, end.range.first).lines().dropLast(1)
+        return (if (front.all { it.isBlank() }) emptyList() else front) to clean.substring(after)
+    }
+}
+
+/** A name cut to fit: file systems count bytes, and a name in Chinese or Greek takes two or three a letter. */
+internal fun shortName(name: String, chars: Int = 120, bytes: Int = 200): String {
+    var end = minOf(name.length, chars)
+    while (end > 0 && (name.substring(0, end).toByteArray().size > bytes || (end < name.length && name[end - 1].isHighSurrogate()))) end--
+    return name.substring(0, end).trimEnd()
+}
+
+/** Puts a finished file in another's place. If that can't be done, what was there stays. */
+internal fun replaceFile(from: File, to: File, problem: String) {
+    if (from.renameTo(to)) return
+    // Some systems won't rename onto a file that exists, so that one steps aside until the new one is in.
+    val aside = File(to.parentFile, ".${to.name}.old.tmp")
+    if (from.isFile && to.isFile && to.renameTo(aside)) {
+        if (from.renameTo(to)) { aside.delete(); return }
+        aside.renameTo(to)
+    }
+    throw VaultException(problem)
+}
+
+/** Reads it all, or null if there's more than [limit]: a small zip can hold something enormous. */
+private fun readUpTo(input: InputStream, limit: Int): ByteArray? {
+    val out = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(16 * 1024)
+    while (true) {
+        val n = input.read(buffer)
+        if (n < 0) return out.toByteArray()
+        if (out.size() + n > limit) return null
+        out.write(buffer, 0, n)
     }
 }
 
@@ -96,6 +142,9 @@ class Vault(val root: File, historyClock: () -> Long = System::currentTimeMillis
     /** When set, everything written is sealed, and sealed files read back as they were. */
     @Volatile var cipher: NoteCipher? = null
 
+    /** True while the notes are encrypted and the password hasn't been given. */
+    val isLocked: Boolean get() = cipher == null && File(root, LockedNotes.ALL_NOTES_KEY).exists()
+
     private fun load(file: File): ByteArray {
         val data = file.readBytes()
         if (!NoteCipher.isSealed(data)) return data
@@ -106,7 +155,7 @@ class Vault(val root: File, historyClock: () -> Long = System::currentTimeMillis
     private fun seal(data: ByteArray): ByteArray {
         // Never let a locked vault gain a note in plain text.
         val c = cipher
-        if (c == null && File(root, LockedNotes.ALL_NOTES_KEY).exists()) throw VaultException("Your notes are locked")
+        if (c == null && isLocked) throw VaultException("Your notes are locked")
         return c?.encode(data) ?: data
     }
 
@@ -124,17 +173,20 @@ class Vault(val root: File, historyClock: () -> Long = System::currentTimeMillis
         return file
     }
 
-    private fun relative(file: File) = file.relativeTo(root).invariantSeparatorsPath
+    /** The folder can be reached through a link, and then checked paths start somewhere else. */
+    private fun relative(file: File) = file.relativeTo(if (file.startsWith(root)) root else root.canonicalFile).invariantSeparatorsPath
 
-    fun notes(): List<Note> = root.walkTopDown().onEnter { !it.name.startsWith(".") || it == root }
-        .filter { it.isFile && it.extension.equals("md", ignoreCase = true) }
-        .map { read(it) }.toList()
+    /** Every note that can be read. One damaged file doesn't stop the rest from being found. */
+    fun notes(): List<Note> = visible().filter { it.extension.equals("md", ignoreCase = true) }
+        .mapNotNull { file -> runCatching { read(file) }.getOrElse { if (isLocked) throw it; null } }.toList()
+
+    private fun visible() = root.walkTopDown().onEnter { !it.name.startsWith(".") || it == root }
+        .filter { it.isFile && !it.name.startsWith(".") }
 
     fun read(path: String): Note = read(at(path))
 
     /** Every note's file details, without reading them, for spotting what's changed. */
-    fun stats(): List<FileStat> = root.walkTopDown().onEnter { !it.name.startsWith(".") || it == root }
-        .filter { it.isFile && it.extension.lowercase() in KINDS }
+    fun stats(): List<FileStat> = visible().filter { it.extension.lowercase() in KINDS }
         .map { FileStat(relative(it), it.lastModified(), it.length()) }.toList()
 
     fun exists(path: String) = at(path).exists()
@@ -156,14 +208,13 @@ class Vault(val root: File, historyClock: () -> Long = System::currentTimeMillis
     fun writeFile(path: String, write: (java.io.OutputStream) -> Unit) {
         val file = at(path)
         val tmp = File(file.parentFile, ".${file.name}.tmp")
-        if (cipher == null && File(root, LockedNotes.ALL_NOTES_KEY).exists()) throw VaultException("Your notes are locked")
-        if (cipher == null) tmp.outputStream().buffered().use(write)
-        else tmp.writeBytes(seal(java.io.ByteArrayOutputStream().also(write).toByteArray()))
-        if (file.extension.equals("md", true)) runCatching { remember(file, load(tmp), force = true) }
-        if (!tmp.renameTo(file)) {
-            file.delete()
-            if (!tmp.renameTo(file)) { tmp.delete(); throw VaultException("Couldn't save that file") }
-        }
+        if (isLocked) throw VaultException("Your notes are locked")
+        try {
+            if (cipher == null) tmp.outputStream().buffered().use(write)
+            else tmp.writeBytes(seal(java.io.ByteArrayOutputStream().also(write).toByteArray()))
+            if (file.extension.equals("md", true)) runCatching { remember(file, load(tmp), force = true) }
+            replaceFile(tmp, file, "Couldn't save that file")
+        } finally { tmp.delete() }
     }
 
     fun createFile(folder: String, name: String, extension: String, write: (java.io.OutputStream) -> Unit): String {
@@ -187,7 +238,19 @@ class Vault(val root: File, historyClock: () -> Long = System::currentTimeMillis
         }
     }
 
-    /** Renames or moves any file that nothing links to by name. */
+    /**
+     * Where a file being renamed should go. Changing only the case of a name keeps the same place, unless
+     * another file is already there: "Boats" and "boats" can be two notes on a phone.
+     */
+    private fun destination(from: File, path: String, newPath: String, folder: String, name: String, extension: String): File {
+        if (newPath.equals(path, ignoreCase = true)) {
+            val to = at(newPath)
+            if (!to.exists() || java.nio.file.Files.isSameFile(from.toPath(), to.toPath())) return to
+        }
+        return free(folder, name, extension)
+    }
+
+    /** Renames or moves a file, and updates the notes that show it. */
     fun moveFile(path: String, folder: String, name: String): String {
         val from = at(path)
         val extension = path.substringAfterLast('.')
@@ -195,9 +258,18 @@ class Vault(val root: File, historyClock: () -> Long = System::currentTimeMillis
         at(folder).mkdirs()
         val newPath = listOf(folder, "$clean.$extension").filter { it.isNotEmpty() }.joinToString("/")
         if (newPath == path) return path
-        val to = if (newPath.equals(path, ignoreCase = true)) at(newPath) else free(folder, clean, extension)
+        val to = destination(from, path, newPath, folder, clean, extension)
+        val pictures = pictures()
         moveWithHistory(from, to, listOf(path to relative(to)))
+        if (path in pictures) repoint(EmbedMoves(mapOf(path to relative(to)), pictures)::apply)
         return relative(to)
+    }
+
+    private fun pictures() = stats().map { it.path }.filter { it.substringAfterLast('.').lowercase() in setOf("svg", "ora") }
+
+    private fun repoint(change: (String) -> String) = notes().forEach { note ->
+        val updated = change(note.body)
+        if (updated != note.body) save(note.path, updated, note.pinned, note.colour)
     }
 
     fun file(path: String): File = at(path)
@@ -217,28 +289,13 @@ class Vault(val root: File, historyClock: () -> Long = System::currentTimeMillis
         at(folder).mkdirs()
         val newPath = listOf(folder, "$clean.deck").filter { it.isNotEmpty() }.joinToString("/")
         if (newPath == path) return path
-        val to = if (newPath.equals(path, ignoreCase = true)) at(newPath) else free(folder, clean, "deck")
+        val to = destination(from, path, newPath, folder, clean, "deck")
         if (!from.renameTo(to)) throw VaultException("Couldn't move that presentation")
         return relative(to)
     }
 
     /** Renames or moves a drawing and updates the notes that show it. */
-    fun moveSketch(path: String, folder: String, name: String): String {
-        val from = at(path)
-        val clean = cleanName(name.removeSuffix(".svg"))
-        at(folder).mkdirs()
-        val newPath = listOf(folder, "$clean.svg").filter { it.isNotEmpty() }.joinToString("/")
-        if (newPath == path) return path
-        val to = if (newPath.equals(path, ignoreCase = true)) at(newPath) else free(folder, clean, "svg")
-        if (!from.renameTo(to)) throw VaultException("Couldn't move that drawing")
-        val oldName = path.substringAfterLast('/')
-        val newName = to.name
-        notes().forEach { note ->
-            val updated = Links.retargetEmbed(note.body, oldName, newName)
-            if (updated != note.body) save(note.path, updated, note.pinned, note.colour)
-        }
-        return relative(to)
-    }
+    fun moveSketch(path: String, folder: String, name: String): String = moveFile(path, folder, name)
 
     private fun read(file: File): Note {
         val (body, pinned, colour) = NoteFile.read(loadText(file))
@@ -250,9 +307,9 @@ class Vault(val root: File, historyClock: () -> Long = System::currentTimeMillis
 
     /** A name that's safe as a file on any system, or an error saying what's wrong with it. */
     private fun cleanName(name: String): String {
-        val clean = name.trim().trimEnd('.').replace(Regex("[\\\\/:*?\"<>|#^\\[\\]\\n\\r\\t]"), " ").replace(Regex(" +"), " ").trim()
+        val clean = name.trim().trimEnd('.').replace(Regex("[\\p{Cntrl}\\\\/:*?\"<>|#^\\[\\]]"), " ").replace(Regex(" +"), " ").trim()
         if (clean.isEmpty() || clean.startsWith(".")) throw VaultException("That name won't work")
-        return clean.take(120)
+        return shortName(clean)
     }
 
     private fun free(folder: String, name: String, extension: String = "md"): File {
@@ -283,7 +340,7 @@ class Vault(val root: File, historyClock: () -> Long = System::currentTimeMillis
      * The caller serializes this with other writers, just as it does for [save].
      */
     fun flipWidgetTask(path: String, index: Int, fingerprint: String): Boolean {
-        if (cipher == null && File(root, LockedNotes.ALL_NOTES_KEY).exists()) return false
+        if (isLocked) return false
         if (!path.endsWith(".md", true) || path.split('/').any { it.startsWith(".") || it.isEmpty() } || '\\' in path) return false
         val file = at(path)
         if (!file.isFile) return false
@@ -298,12 +355,11 @@ class Vault(val root: File, historyClock: () -> Long = System::currentTimeMillis
 
     private fun writeAtomically(file: File, text: String) {
         val tmp = File(file.parentFile, ".${file.name}.tmp")
-        tmp.writeBytes(seal(text.toByteArray()))
-        remember(file, text.toByteArray())
-        if (!tmp.renameTo(file)) {
-            file.delete()
-            if (!tmp.renameTo(file)) { tmp.delete(); throw VaultException("Couldn't save that note") }
-        }
+        try {
+            tmp.writeBytes(seal(text.toByteArray()))
+            remember(file, text.toByteArray())
+            replaceFile(tmp, file, "Couldn't save that note")
+        } finally { tmp.delete() }
     }
 
     /** Renames or moves a note and points every link at it at the new place. */
@@ -313,20 +369,15 @@ class Vault(val root: File, historyClock: () -> Long = System::currentTimeMillis
         val newPath = if (folder.isEmpty()) "$clean.md" else "$folder/$clean.md"
         if (newPath == path) return read(from)
         at(folder).mkdirs()
-        val to = if (newPath.equals(path, ignoreCase = true)) at(newPath) else free(folder, clean)
+        val to = destination(from, path, newPath, folder, clean, "md")
         val finalPath = relative(to)
-        val before = notes()
-        val paths = before.map { it.path }
+        val links = LinkMoves(mapOf(path to finalPath), notePaths())
         moveWithHistory(from, to, listOf(path to finalPath))
-        before.filter { it.path != path }.forEach { rewrite(it, path, finalPath, paths) }
-        before.firstOrNull { it.path == path }?.let { rewrite(it.copy(path = finalPath), path, finalPath, paths) }
+        repoint(links::apply)
         return read(to)
     }
 
-    private fun rewrite(note: Note, oldPath: String, newPath: String, paths: List<String>) {
-        val updated = Links.retarget(note.body, oldPath, newPath, paths)
-        if (updated != note.body) save(note.path, updated, note.pinned, note.colour)
-    }
+    private fun notePaths() = stats().map { it.path }.filter { it.endsWith(".md", ignoreCase = true) }
 
     fun createFolder(parent: String, name: String): String {
         val path = listOf(parent, cleanName(name)).filter { it.isNotEmpty() }.joinToString("/")
@@ -344,19 +395,13 @@ class Vault(val root: File, historyClock: () -> Long = System::currentTimeMillis
         if (newPath == path) return path
         val to = at(newPath)
         if (to.exists()) throw VaultException("There's already a folder called that")
-        val before = notes()
-        val paths = before.map { it.path }
-        val historyPaths = before.filter { it.path.startsWith("$path/") }
-            .map { it.path to (newPath + it.path.removePrefix(path)) }
-        moveWithHistory(from, to, historyPaths)
-        before.forEach { note ->
-            val moved = if (note.path.startsWith("$path/")) newPath + note.path.removePrefix(path) else note.path
-            var body = note.body
-            before.filter { it.path.startsWith("$path/") }.forEach { target ->
-                body = Links.retarget(body, target.path, newPath + target.path.removePrefix(path), paths)
-            }
-            if (body != note.body) save(moved, body, note.pinned, note.colour)
-        }
+        val notes = notePaths()
+        val pictures = pictures()
+        fun moved(paths: List<String>) = paths.filter { it.startsWith("$path/") }.associateWith { newPath + it.removePrefix(path) }
+        val links = LinkMoves(moved(notes), notes)
+        val embeds = EmbedMoves(moved(pictures), pictures)
+        moveWithHistory(from, to, moved(notes).toList())
+        repoint { embeds.apply(links.apply(it)) }
         return newPath
     }
 
@@ -389,7 +434,8 @@ class Vault(val root: File, historyClock: () -> Long = System::currentTimeMillis
     fun trashed(): List<Note> = if (!trash.exists()) emptyList() else trash.walkTopDown()
         .filter { it.isFile && it.extension.lowercase() in KINDS && !it.name.startsWith(".") }
         .map { file ->
-            val (body, pinned, colour) = if (!file.extension.equals("md", ignoreCase = true)) Triple("", false, null) else NoteFile.read(loadText(file))
+            val (body, pinned, colour) = if (!file.extension.equals("md", ignoreCase = true)) Triple("", false, null)
+                else runCatching { NoteFile.read(loadText(file)) }.getOrElse { if (isLocked) throw it; Triple("", false, null) }
             Note(file.relativeTo(trash).invariantSeparatorsPath, body, file.lastModified(), pinned, colour)
         }.sortedByDescending { it.modified }.toList()
 
@@ -439,7 +485,11 @@ class Vault(val root: File, historyClock: () -> Long = System::currentTimeMillis
     }
 
     /** Seals or unseals every file, one at a time, so an interruption leaves everything readable. */
-    private fun convertible(): List<File> = (history.files() + stats().map { at(it.path) } + listOf(at(ReminderStore.PATH)).filter { it.exists() } + (if (trash.exists()) trash.walkTopDown().filter { it.isFile && it.extension.lowercase() in KINDS }.toList() else emptyList()))
+    private fun convertible(): List<File> = (history.files() + marks() + stats().map { at(it.path) } + listOf(at(ReminderStore.PATH)).filter { it.exists() } + (if (trash.exists()) trash.walkTopDown().filter { it.isFile && it.extension.lowercase() in KINDS }.toList() else emptyList()))
+
+    /** What the importers remember about where things went, which has to stay readable too. */
+    private fun marks() = root.listFiles { f -> f.isDirectory && f.name.startsWith(".") && f.name.endsWith("-import") }.orEmpty()
+        .flatMap { it.listFiles { f -> f.isFile && f.extension == "mark" }.orEmpty().toList() }
 
     /**
      * Finishes a conversion a crash cut short: once unlocked, anything still plain gets sealed, and
@@ -455,7 +505,7 @@ class Vault(val root: File, historyClock: () -> Long = System::currentTimeMillis
             if (NoteCipher.isSealed(bytes)) return@forEach
             val tmp = File(file.parentFile, ".${file.name}.converting.tmp")
             tmp.writeBytes(key.encode(bytes))
-            if (!tmp.renameTo(file)) { file.delete(); if (!tmp.renameTo(file)) throw VaultException("Couldn't encrypt ${file.name}") }
+            replaceFile(tmp, file, "Couldn't encrypt ${file.name}")
         }
         runCatching { history.prune() }
     }
@@ -480,7 +530,7 @@ class Vault(val root: File, historyClock: () -> Long = System::currentTimeMillis
         // From here on a mix of sealed and plain files can be read, as long as the key stays around.
         if (to != null) cipher = to
         ready.forEach { (file, tmp) ->
-            if (!tmp.renameTo(file)) { file.delete(); if (!tmp.renameTo(file)) throw VaultException("Couldn't convert ${file.name}") }
+            replaceFile(tmp, file, "Couldn't convert ${file.name}")
         }
         cipher = to
         runCatching { history.prune() }
@@ -514,20 +564,25 @@ class Vault(val root: File, historyClock: () -> Long = System::currentTimeMillis
         val file = parts.last()
         val extension = file.substringAfterLast('.', "").lowercase()
         if (extension !in KINDS) return 0
-        val bytes = input.readBytes()
+        val bytes = readUpTo(input, MAX_IMPORT) ?: return 0
+        // Still sealed under another vault's key, so it could never be read here.
+        if (NoteCipher.isSealed(bytes)) return 0
         // Only Squill's own drawings and presentations, and real OpenRaster, not just any file with that ending.
         if (extension == "svg" && Sketch.parse(bytes.toString(Charsets.UTF_8)) == null) return 0
         if (extension == "deck" && Deck.parse(bytes.toString(Charsets.UTF_8)) == null) return 0
         if (extension == "ora" && !looksLikeOra(bytes)) return 0
-        val folder = parts.dropLast(1).joinToString("/") { cleanName(it) }
+        // One odd name mustn't stop the rest of a backup from coming in.
+        fun safe(name: String) = runCatching { cleanName(name) }.getOrDefault("Untitled")
+        val folder = parts.dropLast(1).joinToString("/") { safe(it) }
         at(folder).mkdirs()
-        val target = free(folder, cleanName(file.dropLast(extension.length + 1)), extension)
+        val target = free(folder, safe(file.dropLast(extension.length + 1)), extension)
         writeFile(relative(target)) { it.write(bytes) }
         return 1
     }
 
     companion object {
         const val TRASH = ".trash"
+        private const val MAX_IMPORT = 256 * 1024 * 1024
         val KINDS = setOf("md", "svg", "deck", "ora")
     }
 }
