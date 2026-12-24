@@ -120,10 +120,11 @@ class StrokePainter(
     private val selection: ByteArray? = null,
     private val alphaLock: Boolean = false,
     private val symmetry: Symmetry = Symmetry(),
-    /** Only for a clipped layer: the pixels whose alpha this layer stays inside. */
     seed: Int = 11,
+    /** The layer as it was, if the caller already has that apart from [pixels]. It's only read. */
+    before: IntArray? = null,
 ) {
-    private val before = pixels.copyOf()
+    private val before = before ?: pixels.copyOf()
     private val coverage = FloatArray(pixels.size)
     private val random = java.util.Random(seed.toLong())
     private var dirty = Rect.EMPTY
@@ -180,7 +181,7 @@ class StrokePainter(
     private fun dab(x: Float, y: Float, pressure: Float, tilt: Float, orientation: Float): Rect {
         var size = brush.size * sizeFactor(pressure)
         if (brush.sizeJitter > 0f) size *= 1f - random.nextFloat() * brush.sizeJitter
-        var flow = brush.flow * (if (brush.pressureFlow) pressure.coerceIn(0f, 1f) else 1f)
+        var flow = brush.flow * (if (brush.pressureFlow || brush.pressureOpacity) pressure.coerceIn(0f, 1f) else 1f)
         if (brush.opacityJitter > 0f) flow *= 1f - random.nextFloat() * brush.opacityJitter
         var px = x; var py = y
         if (brush.scatter > 0f) {

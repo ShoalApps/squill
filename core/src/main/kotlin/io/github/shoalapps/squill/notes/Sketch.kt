@@ -44,6 +44,14 @@ data class Sketch(
         return floatArrayOf(l - margin, t - margin, r + margin, b + margin)
     }
 
+    /** How much to enlarge a picture of this. A sprawling drawing shrinks to fit rather than losing its edges. */
+    fun pictureScale(side: Float = 8000f, pixels: Float = 24_000_000f): Float {
+        val box = bounds()
+        val w = box[2] - box[0]
+        val h = box[3] - box[1]
+        return minOf(2f, minOf(side / w, side / h, kotlin.math.sqrt(pixels / w / h)))
+    }
+
     fun toSvg(): String {
         val box = bounds()
         val w = box[2] - box[0]
@@ -54,7 +62,7 @@ data class Sketch(
         out.append("""<rect x="${n(box[0])}" y="${n(box[1])}" width="${n(w)}" height="${n(h)}" fill="#FFFBF5"/>""").append('\n')
         strokes.forEach { s -> out.append(strokeSvg(s)).append('\n') }
         texts.forEach { t ->
-            out.append("""<text x="${n(t.x)}" y="${n(t.y)}" font-family="sans-serif" font-size="${n(t.size)}" fill="${hex(t.colour)}">${escape(t.text)}</text>""").append('\n')
+            out.append("""<text x="${n(t.x)}" y="${n(t.y)}" font-family="sans-serif" font-size="${n(t.size)}" fill="${hex(t.colour)}">${esc(t.text)}</text>""").append('\n')
         }
         return out.append("</svg>\n").toString()
     }
@@ -101,7 +109,9 @@ data class Sketch(
             if (start < 0) return null
             val end = svg.indexOf("</metadata>", start)
             if (end < 0) return null
-            return runCatching { json.decodeFromString(serializer(), unescape(svg.substring(start + open.length, end))) }.getOrNull()
+            val sketch = runCatching { json.decodeFromString(serializer(), unescape(svg.substring(start + open.length, end))) }.getOrNull() ?: return null
+            // A stroke with no whole point in it can't be drawn, and drawing it anyway would crash the list it's shown in.
+            return if (sketch.strokes.all { it.count > 0 }) sketch else sketch.copy(strokes = sketch.strokes.filter { it.count > 0 })
         }
 
         private fun escape(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -125,8 +135,13 @@ data class Sketch(
         fun line(x0: Float, y0: Float, x1: Float, y1: Float, colour: Int, size: Float) = synth(PEN, colour, size, edge(x0 to y0, x1 to y1))
 
         fun rectangle(x0: Float, y0: Float, x1: Float, y1: Float, colour: Int, size: Float): SketchStroke {
-            val corners = listOf(x0 to y0, x1 to y0, x1 to y1, x0 to y1, x0 to y0)
-            return synth(PEN, colour, size, corners.zipWithNext().flatMap { (a, b) -> edge(a, b).dropLast(1) } + corners.last())
+            return polygon(listOf(x0 to y0, x1 to y0, x1 to y1, x0 to y1), colour, size)
+        }
+
+        /** Straight sides from each corner to the next and back to the first. */
+        fun polygon(corners: List<Pair<Float, Float>>, colour: Int, size: Float): SketchStroke {
+            val ring = corners + corners.first()
+            return synth(PEN, colour, size, ring.zipWithNext().flatMap { (a, b) -> edge(a, b).dropLast(1) } + ring.last())
         }
 
         fun ellipse(x0: Float, y0: Float, x1: Float, y1: Float, colour: Int, size: Float): SketchStroke {
