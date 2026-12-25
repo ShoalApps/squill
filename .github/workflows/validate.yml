@@ -31,7 +31,7 @@ jobs:
       - name: Build the shrunken app
         # A high build number, so that it installs over any earlier version.
         run: |
-          GITHUB_RUN_NUMBER=99999 ./gradlew assembleRelease --stacktrace
+          GITHUB_RUN_NUMBER=65000 ./gradlew assembleRelease --stacktrace
           cp app/build/outputs/apk/release/app-release.apk CuttleNotes.apk
           ls -l CuttleNotes.apk
       - uses: actions/upload-artifact@v7
