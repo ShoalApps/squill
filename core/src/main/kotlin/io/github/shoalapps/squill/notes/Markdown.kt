@@ -111,7 +111,8 @@ object Markdown {
                     val start = i
                     val body = mutableListOf<String>()
                     while (i < lines.size && startsParagraph(lines, i, body.isEmpty())) body += lines[i++].trim()
-                    blocks += Block.Paragraph(body.joinToString(" "), start)
+                    // Lines stay lines, as they were typed: a quick list doesn't need a blank line between each.
+                    blocks += Block.Paragraph(body.joinToString("\n"), start)
                 }
             }
         }

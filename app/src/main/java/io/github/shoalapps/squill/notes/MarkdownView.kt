@@ -10,18 +10,28 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -86,10 +97,18 @@ fun MarkdownView(text: String, actions: MarkdownActions, known: (String) -> Bool
                     val style = if (block.done) type.bodyLarge.copy(textDecoration = TextDecoration.LineThrough, color = c.onSurfaceVariant) else type.bodyLarge
                     Rich(block.text, style, actions, known, Modifier.weight(1f))
                 }
-                is Block.Quote -> Row(Modifier.fillMaxWidth()) {
-                    Box(Modifier.width(4.dp).padding(vertical = 2.dp).background(c.primary, RoundedCornerShape(2.dp)))
+                is Block.Quote -> Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                    val tone = block.kind?.let { CalloutTone.of(it) }
+                    val colour = tone?.colour(c) ?: c.primary
+                    Box(Modifier.width(4.dp).fillMaxHeight().padding(vertical = 2.dp).background(colour, RoundedCornerShape(2.dp)))
                     Column(Modifier.background(c.surfaceContainerLow).weight(1f).padding(12.dp, 6.dp)) {
-                        if (block.kind != null) Rich(block.title, type.titleSmall.copy(fontWeight = FontWeight.Bold, color = c.primary), actions, known)
+                        if (tone != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                when (tone) { CalloutTone.NOTE -> Icons.Default.Info; CalloutTone.GOOD -> Icons.Default.CheckCircle; else -> Icons.Default.Warning },
+                                contentDescription = null, tint = colour, modifier = Modifier.size(18.dp),
+                            )
+                            Rich(block.title, type.titleSmall.copy(fontWeight = FontWeight.Bold, color = colour), actions, known)
+                        }
                         if (block.kind == null || block.body.isNotEmpty()) block.body.split('\n').forEach { Rich(it, if (block.kind == null) type.bodyLarge.copy(fontStyle = FontStyle.Italic) else type.bodyLarge, actions, known) }
                     }
                 }
@@ -192,4 +211,12 @@ private fun render(text: String, written: Color, unwritten: Color, codeBackgroun
 private fun aspectOf(sketch: Sketch): Float {
     val b = sketch.bounds()
     return ((b[2] - b[0]) / (b[3] - b[1])).coerceIn(.5f, 3f)
+}
+
+/** Orange isn't in the app's own colours, so a light and a dark one stand in, each readable on its background. */
+private fun CalloutTone.colour(c: ColorScheme): Color = when (this) {
+    CalloutTone.NOTE -> c.primary
+    CalloutTone.GOOD -> c.tertiary
+    CalloutTone.WARNING -> if (c.surface.luminance() < .5f) Color(0xFFFFB95C) else Color(0xFF8A5100)
+    CalloutTone.DANGER -> c.error
 }

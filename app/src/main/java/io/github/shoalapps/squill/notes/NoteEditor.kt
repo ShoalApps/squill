@@ -29,10 +29,13 @@ import androidx.compose.foundation.text.input.insert
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
@@ -270,9 +273,9 @@ fun NoteEditor(
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More") }
                         DropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem({ Text("Find in note") }, onClick = { menu = false; reading = false; finding = true })
-                            DropdownMenuItem({ Text("Outline") }, onClick = { menu = false; outline = Outline.of(state.text.toString()) })
-                            DropdownMenuItem({ Text("Version history") }, onClick = {
+                            DropdownMenuItem({ Text("Find in note") }, leadingIcon = { Icon(Icons.Default.Search, null) }, onClick = { menu = false; reading = false; finding = true })
+                            DropdownMenuItem({ Text("Outline") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.List, null) }, onClick = { menu = false; outline = Outline.of(state.text.toString()) })
+                            DropdownMenuItem({ Text("Version history") }, leadingIcon = { Icon(painterResource(R.drawable.ic_history), null) }, onClick = {
                                 menu = false
                                 flush()
                                 selectedVersion = null
@@ -282,8 +285,8 @@ fun NoteEditor(
                                 showingHistory = true
                                 vm.noteVersions(path) { versions = it; historyLoading = false }
                             })
-                            DropdownMenuItem({ Text("Colour") }, onClick = { menu = false; choosingColour = true })
-                            DropdownMenuItem({ Text("Move to folder") }, onClick = { menu = false; moving = true })
+                            DropdownMenuItem({ Text("Colour") }, leadingIcon = { Icon(painterResource(R.drawable.ic_palette), null) }, onClick = { menu = false; choosingColour = true })
+                            DropdownMenuItem({ Text("Move to folder") }, leadingIcon = { Icon(painterResource(R.drawable.ic_folder), null) }, onClick = { menu = false; moving = true })
                             DropdownMenuItem(
                                 { Text("Remind me") }, onClick = { menu = false; flush(); onRemind(note.title) },
                                 leadingIcon = { Icon(painterResource(R.drawable.ic_alarm), null) },
@@ -311,9 +314,9 @@ fun NoteEditor(
                                 { Text("Move to locked notes") }, onClick = { menu = false; flush(); onLock(path) },
                                 leadingIcon = { Icon(painterResource(R.drawable.ic_lock), null) },
                             )
-                            DropdownMenuItem({ Text("Where is this?") }, onClick = { menu = false; flush(); showWhere = true })
-                            DropdownMenuItem({ Text("Save as Word") }, onClick = { menu = false; flush(); runCatching { exportWord.launch("${note.title}.docx") } })
-                            DropdownMenuItem({ Text("Save as PDF") }, onClick = { menu = false; flush(); runCatching { exportPdf.launch("${note.title}.pdf") } })
+                            DropdownMenuItem({ Text("Where is this?") }, leadingIcon = { Icon(Icons.Default.Info, null) }, onClick = { menu = false; flush(); showWhere = true })
+                            DropdownMenuItem({ Text("Save as Word") }, leadingIcon = { Icon(painterResource(R.drawable.ic_save), null) }, onClick = { menu = false; flush(); runCatching { exportWord.launch("${note.title}.docx") } })
+                            DropdownMenuItem({ Text("Save as PDF") }, leadingIcon = { Icon(painterResource(R.drawable.ic_save), null) }, onClick = { menu = false; flush(); runCatching { exportPdf.launch("${note.title}.pdf") } })
                             DropdownMenuItem(
                                 { Text("Delete") },
                                 onClick = {

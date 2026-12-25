@@ -12,10 +12,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -26,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +57,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -75,6 +80,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.shoalapps.squill.notes.Block
+import io.github.shoalapps.squill.notes.CalloutTone
 import io.github.shoalapps.squill.notes.Deck
 import io.github.shoalapps.squill.notes.Element
 import io.github.shoalapps.squill.notes.Graph
@@ -117,10 +123,11 @@ fun MarkdownPane(text: String, actions: ReadActions, known: (String) -> Boolean,
                         Checkbox(b.done, { actions.onTask(b.line) })
                         Rich(b.text, if (b.done) type.bodyLarge.copy(textDecoration = TextDecoration.LineThrough, color = c.onSurfaceVariant) else type.bodyLarge, actions, known, Modifier.weight(1f))
                     }
-                    is Block.Quote -> Row(Modifier.fillMaxWidth()) {
-                        Box(Modifier.width(4.dp).heightIn(min = 24.dp).background(c.primary, RoundedCornerShape(2.dp)))
+                    is Block.Quote -> Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                        val colour = b.kind?.let { CalloutTone.of(it).colour(c) } ?: c.primary
+                        Box(Modifier.width(4.dp).fillMaxHeight().heightIn(min = 24.dp).background(colour, RoundedCornerShape(2.dp)))
                         Column(Modifier.background(c.surfaceContainerLow).weight(1f).padding(12.dp, 6.dp)) {
-                        if (b.kind != null) Rich(b.title, type.titleSmall.copy(fontWeight = FontWeight.Bold, color = c.primary), actions, known)
+                        if (b.kind != null) Rich(b.title, type.titleSmall.copy(fontWeight = FontWeight.Bold, color = colour), actions, known)
                         if (b.kind == null || b.body.isNotEmpty()) b.body.split('\n').forEach { Rich(it, if (b.kind == null) type.bodyLarge.copy(fontStyle = FontStyle.Italic) else type.bodyLarge, actions, known) }
                         }
                     }
@@ -428,4 +435,12 @@ private fun GraphCanvas(graph: Graph, last: Array<GraphLayout?>, onOpen: (GraphN
             }
         }
     }
+}
+
+/** Orange isn't in the app's own colours, so a light and a dark one stand in, each readable on its background. */
+private fun CalloutTone.colour(c: ColorScheme): Color = when (this) {
+    CalloutTone.NOTE -> c.primary
+    CalloutTone.GOOD -> c.tertiary
+    CalloutTone.WARNING -> if (c.surface.luminance() < .5f) Color(0xFFFFB95C) else Color(0xFF8A5100)
+    CalloutTone.DANGER -> c.error
 }

@@ -67,6 +67,9 @@ fun parser(bytes: ByteArray): XmlPullParser = XmlPullParserFactory.newInstance()
 
 /** Word documents to and from Markdown: headings, emphasis, lists, quotes, code, tables and links. */
 object Docx {
+    /** Stands for a line break inside a paragraph until it's known what kind of paragraph it is. */
+    private const val LINE_BREAK = '\u2028'
+
     fun export(markdown: String, out: OutputStream) {
         val links = mutableListOf<String>()
         val body = StringBuilder()
@@ -78,7 +81,7 @@ object Docx {
             if (i.highlight) append("<w:highlight w:val=\"yellow\"/>")
             if (i.code) append("<w:rFonts w:ascii=\"Courier New\" w:hAnsi=\"Courier New\"/>")
             if (i.url != null) append("<w:color w:val=\"0563C1\"/><w:u w:val=\"single\"/>")
-            append("</w:rPr><w:t xml:space=\"preserve\">").append(esc(text)).append("</w:t></w:r>")
+            append("</w:rPr><w:t xml:space=\"preserve\">").append(esc(text).replace("\n", "</w:t><w:br/><w:t xml:space=\"preserve\">")).append("</w:t></w:r>")
         }
         fun runs(line: String): String = Markdown.inlines(line).joinToString("") { i ->
             val url = i.url
@@ -248,7 +251,7 @@ object Docx {
                     "w:strike" -> if (inProps) strike = p.getAttributeValue(null, "w:val") !in listOf("0", "false")
                     "w:rFonts" -> if (inProps) code = p.getAttributeValue(null, "w:ascii")?.contains("Courier", ignoreCase = true) == true || p.getAttributeValue(null, "w:ascii")?.contains("Consolas", ignoreCase = true) == true
                     "w:hyperlink" -> url = links[p.getAttributeValue(null, "r:id")]
-                    "w:br", "w:cr" -> if (inRun) text.append(' ')
+                    "w:br", "w:cr" -> if (inRun) text.append(LINE_BREAK)
                     "w:tab" -> if (inRun) text.append(' ')
                     "w:tbl" -> if (++tables == 1) table = mutableListOf()
                     "w:tr" -> if (tables == 1) row = mutableListOf()
@@ -260,7 +263,9 @@ object Docx {
                     "w:r" -> { flushRun(); inRun = false }
                     "w:hyperlink" -> url = null
                     "w:p" -> {
-                        val content = line.toString().trim()
+                        val lines = line.toString().split(LINE_BREAK).map { it.trim() }.filter { it.isNotEmpty() }
+                        // Only ordinary paragraphs can hold a line break; a heading or a list item is one line.
+                        val content = lines.joinToString(" ")
                         val r = row
                         if (r != null) {
                             if (r.isNotEmpty() && r.last().endsWith("\u0000")) r[r.lastIndex] = r.last().dropLast(1) + " " + content + "\u0000"
@@ -285,7 +290,7 @@ object Docx {
                                 style.equals("Quote", ignoreCase = true) -> out.append("> ").append(content).append("\n\n")
                                 else -> {
                                     if (out.isNotEmpty() && out.last() == '\n' && !out.endsWith("\n\n")) out.append('\n')
-                                    out.append(content).append("\n\n")
+                                    out.append(lines.joinToString("\n")).append("\n\n")
                                     counter = HashMap()
                                 }
                             }

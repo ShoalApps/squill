@@ -72,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.shoalapps.squill.Prefs
 import io.github.shoalapps.squill.R
+import io.github.shoalapps.squill.focusWhenShown
 
 /** How many of a note's tasks can be ticked from its card. The rest are a tap away. */
 private const val CARD_TASKS = 5
@@ -172,7 +173,7 @@ fun NotesScreen(
                 },
                 title = {
                     if (searching) {
-                        OutlinedTextField(query, { query = it }, placeholder = { Text("Search your notes") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(end = 8.dp))
+                        OutlinedTextField(query, { query = it }, placeholder = { Text("Search your notes") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(end = 8.dp).focusWhenShown())
                     } else if (tag == null && folder.isEmpty()) {
                         Surface(
                             onClick = { searching = true }, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh,

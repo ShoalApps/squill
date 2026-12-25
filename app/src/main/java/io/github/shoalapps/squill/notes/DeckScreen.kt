@@ -77,14 +77,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import io.github.shoalapps.squill.focusWhenShown
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import java.util.Base64
@@ -340,7 +343,7 @@ fun DeckScreen(path: String, library: Library, vm: NotesViewModel, onClose: () -
                         Box {
                             TextButton(onClick = { layouts = true }) { Text("Layouts") }
                             DropdownMenu(layouts, { layouts = false }) {
-                                SlideLayout.entries.forEach { l -> DropdownMenuItem({ Text(l.label) }, onClick = { layouts = false; addSlide(l) }) }
+                                SlideLayout.entries.forEach { l -> DropdownMenuItem({ Text(l.label) }, onClick = { layouts = false; selected = null; changeSlide { it.arranged(l, ::newId) } }) }
                             }
                         }
                         Box {
@@ -416,12 +419,13 @@ fun DeckScreen(path: String, library: Library, vm: NotesViewModel, onClose: () -
     }
 
     editing?.let { e ->
-        var words by remember(e.id) { mutableStateOf(e.text) }
+        // The words a layout came with are there to be written over, so typing replaces them.
+        var words by remember(e.id) { mutableStateOf(TextFieldValue(e.text, if (e.isPlaceholder) TextRange(0, e.text.length) else TextRange(e.text.length))) }
         AlertDialog(
             onDismissRequest = { editing = null },
             title = { Text("Words") },
-            text = { OutlinedTextField(words, { words = it }, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Slide text" }) },
-            confirmButton = { TextButton(onClick = { changeElement(e.id) { it.copy(text = words) }; editing = null }) { Text("Done") } },
+            text = { OutlinedTextField(words, { words = it }, modifier = Modifier.fillMaxWidth().focusWhenShown().semantics { contentDescription = "Slide text" }) },
+            confirmButton = { TextButton(onClick = { changeElement(e.id) { it.copy(text = words.text) }; editing = null }) { Text("Done") } },
             dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } },
         )
     }
