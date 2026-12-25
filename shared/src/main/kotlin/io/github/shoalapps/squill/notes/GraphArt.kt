@@ -66,6 +66,9 @@ private fun DrawScope.arm(points: FloatArray, from: Float, to: Float, colour: Co
     drawPath(path, colour)
 }
 
+/** How big a note is drawn: large enough to see its face, and larger the more links it has. */
+fun cuttlefishSize(links: Int) = 15f + 1.5f * links.coerceAtMost(12)
+
 /** A note, as a little cuttlefish. One that's linked to but not written yet is only an outline. */
 fun DrawScope.cuttlefish(at: Offset, r: Float, colours: GraphColours, written: Boolean) {
     fun oval(x: Float, y: Float, w: Float, h: Float, colour: Color) = drawOval(colour, Offset(at.x + (x - w) * r, at.y + (y - h) * r), Size(w * 2f * r, h * 2f * r))
