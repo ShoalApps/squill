@@ -48,15 +48,24 @@ def nodes():
     return []
 
 
-def match(label, starts):
+def match(label, starts, screen=None):
     same = (lambda s: s.startswith(label)) if starts else (lambda s: s == label)
-    return [n for n in nodes() if same(n[0]) or same(n[1])]
+    return [n for n in screen or nodes() if same(n[0]) or same(n[1])]
 
 
 def find(label, starts=False, wait=20):
     end = time.time() + wait
     while True:
-        found = match(label, starts)
+        screen = nodes()
+        # A busy emulator makes other apps, such as its home screen, ask whether to wait for them.
+        stuck = [t for t, _, _, _ in screen if t.endswith("isn't responding")]
+        if stuck and not stuck[0].startswith(("CuttleNotes", "Squill")):
+            left, top, right, bottom = next(b for t, _, _, b in screen if t == "Wait")
+            shell(f"input tap {(left + right) // 2} {(top + bottom) // 2}")
+            time.sleep(3)
+            end += 10
+            continue
+        found = match(label, starts, screen)
         if found:
             return found[0]
         if time.time() > end:
