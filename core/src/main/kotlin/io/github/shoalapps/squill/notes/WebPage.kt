@@ -28,7 +28,7 @@ object WebPage {
             }
             when (b) {
                 is Block.Heading -> out.append("<h${b.level}>").append(inline(b.text)).append("</h${b.level}>")
-                is Block.Paragraph -> out.append("<p>").append(inline(b.text)).append("</p>")
+                is Block.Paragraph -> out.append("<p>").append(inline(b.text).replace("\n", "<br>\n")).append("</p>")
                 is Block.Quote -> out.append("<blockquote>").append(if (b.kind == null) "" else "<strong>${inline(b.title)}</strong><br>").append(b.body.split('\n').joinToString("<br>") { inline(it) }).append("</blockquote>")
                 is Block.Code -> out.append("<pre><code>").append(html(b.text)).append("</code></pre>")
                 is Block.Rule -> out.append("<hr>")

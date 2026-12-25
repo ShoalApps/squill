@@ -27,6 +27,21 @@ enum class SlideLayout(val label: String) {
     }
 }
 
+/** Words a layout puts in for you to write over, which aren't worth keeping. */
+private val placeholders: Set<String> = SlideLayout.entries.flatMap { l -> l.slide(1).elements.map { it.text } }.toSet()
+
+val Element.isPlaceholder: Boolean get() = kind == "text" && (text.isBlank() || text in placeholders)
+
+/** This slide arranged as [layout]. What was written moves into the new places in order, and everything else stays put. */
+fun Slide.arranged(layout: SlideLayout, newId: () -> Long): Slide {
+    val written = ArrayDeque(elements.filter { it.kind == "text" && !it.isPlaceholder })
+    val places = layout.slide(1, like = this).elements.map { place ->
+        val old = written.removeFirstOrNull()
+        if (old == null) place.copy(id = newId()) else place.copy(id = old.id, text = old.text, step = old.step)
+    }
+    return copy(elements = elements.filter { it.kind != "text" } + places + written)
+}
+
 /** A set of colours that go together. [ink] is for headings and outlines, [soft] for the rest of the words. */
 data class SlideTheme(val name: String, val background: Int, val ink: Int, val soft: Int, val fill: Int) {
     /** Recolours a slide. Where things are and what they say stays, and so do pictures. */

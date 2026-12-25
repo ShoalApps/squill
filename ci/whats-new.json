@@ -1,3 +1,7 @@
 [
-  {"title": "A much smaller download", "body": "The same app with the unused parts of its libraries taken out. Every release is now used on a test phone, updating from an old version, before it's published."}
+  {"title": "Reminders keep the time you typed", "body": "Write \"bins every other Tuesday 7pm\" and press Save. The date, time and repeat are set as you type, with no suggestion to tap first, on phones and computers."},
+  {"title": "Save is always in reach", "body": "The keyboard no longer covers Save and Cancel when you jot down a reminder, and the last page of the tour shows both of its buttons on small screens."},
+  {"title": "Lines stay lines", "body": "Reading view, web pages, PDFs and Word files keep the line breaks you typed instead of running them together."},
+  {"title": "Slides", "body": "Layouts rearranges the slide you're on and keeps your words. Double-tap a placeholder and start typing to replace it."},
+  {"title": "Smaller touches", "body": "Search opens the keyboard straight away, warning and tip callouts have their own colours and pictures, and every item in a note's menu has an icon."}
 ]

@@ -82,9 +82,12 @@ fun TourScreen(onDone: (chooseFolder: Boolean) -> Unit) {
                     Text("They start out private to CuttleNotes, where no other app can reach them.", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth())
                     Text("Or keep them in Documents/${sharedNotes().name}, as ordinary files that apps like file managers and Obsidian can open.", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth())
                     Text("You can change this later in Settings.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
-                    Button(onClick = { onDone(false) }, modifier = Modifier.fillMaxWidth()) { Text("Keep them private") }
-                    OutlinedButton(onClick = { onDone(true) }, modifier = Modifier.fillMaxWidth()) { Text("Use Documents/${sharedNotes().name}") }
                 }
+            }
+            // Outside the part that scrolls, or a short screen cuts them off.
+            if (index >= Pages.size) Column(Modifier.widthIn(max = 560.dp).padding(top = 8.dp)) {
+                Button(onClick = { onDone(false) }, modifier = Modifier.fillMaxWidth()) { Text("Keep them private") }
+                OutlinedButton(onClick = { onDone(true) }, modifier = Modifier.fillMaxWidth()) { Text("Use Documents/${sharedNotes().name}") }
             }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (index > 0) TextButton(onClick = { index-- }) { Text("Back") } else Spacer(Modifier.size(64.dp))

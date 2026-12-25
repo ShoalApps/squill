@@ -10,9 +10,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -37,6 +37,7 @@ import io.github.shoalapps.squill.MAX_EVERY
 import io.github.shoalapps.squill.Reminder
 import io.github.shoalapps.squill.Repeat
 import io.github.shoalapps.squill.Section
+import io.github.shoalapps.squill.SpottedTime
 import io.github.shoalapps.squill.dayOfWeek
 import io.github.shoalapps.squill.everyLabel
 import io.github.shoalapps.squill.repeatLabel
@@ -135,6 +136,20 @@ private fun EditReminder(model: Model, r: Reminder, onClose: () -> Unit) {
     // Only for a reminder on chosen days; empty for every other kind.
     var days by remember(r) { mutableStateOf(r.days) }
     val shown = remember(r) { date }
+    // Once a time is set by hand, or the title was saved with one in it, the words no longer change it.
+    var chosen by remember(r) { mutableStateOf(r.syncId.isNotEmpty() && spotTime(r.title) != null) }
+    fun set(seen: SpottedTime) {
+        date = whenText(seen.whenMillis); repeat = seen.repeat; every = seen.custom?.every ?: 1; days = seen.custom?.days ?: emptyList()
+    }
+    fun retitle(words: String) {
+        val had = spotTime(title) != null
+        title = words
+        if (chosen) return
+        val seen = spotTime(words)
+        if (seen != null) set(seen)
+        else if (had) { date = shown; repeat = r.repeat; every = r.every; days = r.days }
+    }
+    LaunchedEffect(r) { if (!chosen) spotTime(title)?.let(::set) }
     // The box only shows minutes, so a date nobody touched must keep its exact time, or a title edit would count as moving it.
     val time = if (date == shown) r.whenMillis else runCatching { LocalDateTime.parse(date.trim(), dateFormat).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrNull()
     // A one-off set in the past would never ring, so don't let it look saved. Renaming an old one is fine.
@@ -142,48 +157,50 @@ private fun EditReminder(model: Model, r: Reminder, onClose: () -> Unit) {
     val inPast = time != null && repeat == Repeat.NONE && moved && time <= System.currentTimeMillis()
     AlertDialog(onDismissRequest = onClose, title = { Text("Reminder") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(title, { title = it }, label = { Text("Title") })
+            OutlinedTextField(title, ::retitle, label = { Text("Title") })
             remember(title) { spotTime(title) }?.let { seen ->
-                AssistChip(
-                    onClick = {
-                        // Read again, as "in ten minutes" may have been typed a while ago.
-                        (spotTime(title) ?: seen).let { date = whenText(it.whenMillis); repeat = it.repeat; every = it.custom?.every ?: 1; days = it.custom?.days ?: emptyList(); title = it.title }
-                    },
-                    label = { Text("Set for " + whenText(seen.whenMillis) + if (seen.repeat == Repeat.NONE) "" else " · ${seen.repeatLabel}") },
-                )
+                val words = whenText(seen.whenMillis) + if (seen.repeat == Repeat.NONE) "" else " · ${seen.repeatLabel}"
+                if (!chosen) Text("Will ring $words", color = MaterialTheme.colorScheme.primary)
+                // Read again, as "in ten minutes" may have been typed a while ago.
+                else FilledTonalButton(onClick = { (spotTime(title) ?: seen).let { set(it); title = it.title } }, shape = MaterialTheme.shapes.medium) { Text("Set for $words") }
             }
             OutlinedTextField(note, { note = it }, label = { Text("Note") })
-            OutlinedTextField(date, { date = it }, label = { Text("When (yyyy-MM-dd HH:mm)") }, isError = time == null || inPast)
+            OutlinedTextField(date, { chosen = true; date = it }, label = { Text("When (yyyy-MM-dd HH:mm)") }, isError = time == null || inPast)
             if (inPast) Text("That time has already passed.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Repeat: ${repeatLabel(repeat, every, days)}")
-                TextButton(onClick = { repeat = Repeat.entries[(repeat.ordinal + 1) % Repeat.entries.size]; every = 1; days = emptyList() }) { Text("Change repeat") }
+                TextButton(onClick = { chosen = true; repeat = Repeat.entries[(repeat.ordinal + 1) % Repeat.entries.size]; every = 1; days = emptyList() }) { Text("Change repeat") }
             }
             if (days.isEmpty() && repeat != Repeat.NONE && repeat != Repeat.WEEKDAYS) Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { every-- }, enabled = every > 1, modifier = Modifier.semantics { contentDescription = "Repeat more often" }) { Text("−") }
+                TextButton(onClick = { chosen = true; every-- }, enabled = every > 1, modifier = Modifier.semantics { contentDescription = "Repeat more often" }) { Text("−") }
                 Text(everyLabel(repeat, every))
-                TextButton(onClick = { every++ }, enabled = every < MAX_EVERY, modifier = Modifier.semantics { contentDescription = "Repeat less often" }) { Text("+") }
+                TextButton(onClick = { chosen = true; every++ }, enabled = every < MAX_EVERY, modifier = Modifier.semantics { contentDescription = "Repeat less often" }) { Text("+") }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 FilterChip(days.isNotEmpty(), {
+                    chosen = true
                     every = 1
                     if (days.isEmpty()) { repeat = Repeat.DAILY; days = listOf(dayOfWeek(time ?: r.whenMillis)) } else days = emptyList()
                 }, label = { Text("Chosen days") })
                 if (days.isNotEmpty()) DAY_NAMES.forEachIndexed { i, name ->
                     val day = i + 1
                     // The last one stays on, or it would never ring.
-                    FilterChip(day in days, { (if (day in days) days - day else (days + day).sorted()).let { if (it.isNotEmpty()) days = it } }, label = { Text(name) })
+                    FilterChip(day in days, { chosen = true; (if (day in days) days - day else (days + day).sorted()).let { if (it.isNotEmpty()) days = it } }, label = { Text(name) })
                 }
             }
         }
     }, confirmButton = {
         TextButton(enabled = title.isNotBlank() && time != null && !inPast, onClick = {
-            if (time != null) {
+            // Without a time of your own, the one in the words is the one you meant. Its exact time is used, as the box only shows minutes.
+            val seen = if (chosen) null else spotTime(title)
+            seen?.let { set(it); title = it.title }
+            val at = seen?.whenMillis ?: time
+            if (at != null) {
                 val custom = if (every > 1 || days.isNotEmpty()) CustomRepeat(every, days) else null
                 model.changeReminders { list ->
                     // Edit what's there now, or a sync that arrived while this was open would lose its Done or Snooze.
                     val latest = list.firstOrNull { r.syncId.isNotEmpty() && it.syncId == r.syncId } ?: r
-                    list.filterNot { it.syncId == r.syncId } + latest.edited(title.trim(), note, time, repeat, custom)
+                    list.filterNot { it.syncId == r.syncId } + latest.edited(title.trim(), note, at, repeat, custom)
                 }
             }
             onClose()

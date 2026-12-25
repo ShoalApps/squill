@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -32,6 +33,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings as SettingsIcon
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -39,6 +42,7 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -75,6 +79,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Calendar
@@ -157,7 +162,7 @@ fun SquillScreen(vm: RemindersViewModel, onSettings: () -> Unit) {
         }
         if (searching) OutlinedTextField(
             query, { query = it }, label = { Text("Find a reminder") }, singleLine = true,
-            modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(16.dp, 0.dp, 16.dp, 8.dp),
+            modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(16.dp, 0.dp, 16.dp, 8.dp).focusWhenShown(),
         )
         if (items.isEmpty()) {
             Column(
@@ -231,7 +236,11 @@ private fun NotificationsOffCard(onOpenSettings: () -> Unit) {
         Column(Modifier.padding(16.dp)) {
             Text("Notifications are off", style = MaterialTheme.typography.titleMedium)
             Text("Your reminders can't ring until you turn them on.", style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = onOpenSettings) { Text("Turn on") }
+            Button(
+                onClick = onOpenSettings,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.onErrorContainer, contentColor = MaterialTheme.colorScheme.errorContainer),
+                modifier = Modifier.padding(top = 8.dp),
+            ) { Text("Turn on") }
         }
     }
 }
@@ -275,6 +284,22 @@ private fun EditDialog(existing: Reminder?, initialTitle: String = "", onDismiss
             add(Calendar.HOUR_OF_DAY, 1); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }.timeInMillis)
     }
+    // What it goes back to when a time is typed and then rubbed out.
+    val untouched = rememberSaveable { millis }
+    // Once a time is picked by hand, or the title was saved with one in it, the words no longer change it.
+    var chosen by rememberSaveable { mutableStateOf(existing != null && spotTime(existing.title) != null) }
+    fun set(seen: SpottedTime) {
+        millis = seen.whenMillis; repeat = seen.repeat; every = seen.custom?.every ?: 1; days = seen.custom?.days ?: emptyList()
+    }
+    fun retitle(words: String) {
+        val had = spotTime(title) != null
+        title = words
+        if (chosen) return
+        val seen = spotTime(words)
+        if (seen != null) set(seen)
+        else if (had) { millis = untouched; repeat = existing?.repeat ?: Repeat.NONE; every = existing?.every ?: 1; days = existing?.days ?: emptyList() }
+    }
+    LaunchedEffect(Unit) { if (!chosen) spotTime(title)?.let(::set) }
     var pickDate by remember { mutableStateOf(false) }
     var pickTime by remember { mutableStateOf(false) }
     // A one-off set in the past would never ring, so don't let it look saved. Renaming an old one is fine.
@@ -283,24 +308,27 @@ private fun EditDialog(existing: Reminder?, initialTitle: String = "", onDismiss
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        // Fitted here rather than by the window, which leaves Save under the keyboard.
+        modifier = Modifier.safeDrawingPadding().padding(vertical = 16.dp),
+        properties = DialogProperties(decorFitsSystemWindows = false),
         title = { Text(if (existing == null) "Jot down" else "Edit reminder") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(title, { title = it }, label = { Text("Reminder") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(title, ::retitle, label = { Text("Reminder") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 remember(title) { spotTime(title) }?.let { seen ->
-                    AssistChip(
-                        onClick = {
-                            // Read again, as "in ten minutes" may have been typed a while ago.
-                            (spotTime(title) ?: seen).let { millis = it.whenMillis; repeat = it.repeat; every = it.custom?.every ?: 1; days = it.custom?.days ?: emptyList(); title = it.title }
-                        },
-                        label = { Text("Set for " + whenText(context, seen.whenMillis) + if (seen.repeat == Repeat.NONE) "" else " · ${seen.repeatLabel}") },
-                    )
+                    val words = whenText(context, seen.whenMillis) + if (seen.repeat == Repeat.NONE) "" else " · ${seen.repeatLabel}"
+                    if (!chosen) Text("Will ring $words", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
+                    else FilledTonalButton(
+                        // Read again, as "in ten minutes" may have been typed a while ago.
+                        onClick = { (spotTime(title) ?: seen).let { set(it); title = it.title } },
+                        shape = MaterialTheme.shapes.medium,
+                    ) { Text("Set for $words") }
                 }
                 OutlinedTextField(note, { note = it }, label = { Text("Note (optional)") }, modifier = Modifier.fillMaxWidth())
                 if (existing == null) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         quickTimes(System.currentTimeMillis()).forEach { (label, at) ->
-                            AssistChip(onClick = { millis = at }, label = { Text(label) })
+                            AssistChip(onClick = { chosen = true; millis = at }, label = { Text(label) })
                         }
                     }
                 }
@@ -310,11 +338,11 @@ private fun EditDialog(existing: Reminder?, initialTitle: String = "", onDismiss
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Repeat.entries.forEach { opt ->
-                        FilterChip(selected = repeat == opt && days.isEmpty(), onClick = { if (repeat != opt) every = 1; repeat = opt; days = emptyList() }, label = { Text(opt.label) })
+                        FilterChip(selected = repeat == opt && days.isEmpty(), onClick = { chosen = true; if (repeat != opt) every = 1; repeat = opt; days = emptyList() }, label = { Text(opt.label) })
                     }
                     FilterChip(
                         selected = days.isNotEmpty(),
-                        onClick = { if (days.isEmpty()) { repeat = Repeat.DAILY; every = 1; days = listOf(dayOfWeek(millis)) } },
+                        onClick = { chosen = true; if (days.isEmpty()) { repeat = Repeat.DAILY; every = 1; days = listOf(dayOfWeek(millis)) } },
                         label = { Text("Chosen days") },
                     )
                 }
@@ -322,12 +350,12 @@ private fun EditDialog(existing: Reminder?, initialTitle: String = "", onDismiss
                     DAY_NAMES.forEachIndexed { i, name ->
                         val day = i + 1
                         // The last one stays on, or it would never ring.
-                        FilterChip(day in days, { (if (day in days) days - day else (days + day).sorted()).let { if (it.isNotEmpty()) days = it } }, label = { Text(name) })
+                        FilterChip(day in days, { chosen = true; (if (day in days) days - day else (days + day).sorted()).let { if (it.isNotEmpty()) days = it } }, label = { Text(name) })
                     }
                 } else if (repeat != Repeat.NONE && repeat != Repeat.WEEKDAYS) Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(enabled = every > 1, onClick = { every-- }, modifier = Modifier.semantics { contentDescription = "Repeat more often" }) { Text("−") }
+                    TextButton(enabled = every > 1, onClick = { chosen = true; every-- }, modifier = Modifier.semantics { contentDescription = "Repeat more often" }) { Text("−") }
                     Text(everyLabel(repeat, every), style = MaterialTheme.typography.bodyMedium)
-                    TextButton(enabled = every < MAX_EVERY, onClick = { every++ }, modifier = Modifier.semantics { contentDescription = "Repeat less often" }) { Text("+") }
+                    TextButton(enabled = every < MAX_EVERY, onClick = { chosen = true; every++ }, modifier = Modifier.semantics { contentDescription = "Repeat less often" }) { Text("+") }
                 }
                 if (inPast) Text("That time has already passed.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
@@ -336,6 +364,8 @@ private fun EditDialog(existing: Reminder?, initialTitle: String = "", onDismiss
             TextButton(
                 enabled = title.isNotBlank() && !inPast,
                 onClick = {
+                    // Without a time of your own, the one in the words is the one you meant.
+                    if (!chosen) spotTime(title)?.let { set(it); title = it.title }
                     val custom = if (every > 1 || days.isNotEmpty()) CustomRepeat(every, days) else null
                     onSave(
                         existing?.edited(title.trim(), note.trim(), millis, repeat, custom)
@@ -353,7 +383,7 @@ private fun EditDialog(existing: Reminder?, initialTitle: String = "", onDismiss
             onDismissRequest = { pickDate = false },
             confirmButton = {
                 TextButton(onClick = {
-                    state.selectedDateMillis?.let { millis = withPickedDay(millis, it) }
+                    state.selectedDateMillis?.let { chosen = true; millis = withPickedDay(millis, it) }
                     pickDate = false
                 }) { Text("OK") }
             },
@@ -373,6 +403,7 @@ private fun EditDialog(existing: Reminder?, initialTitle: String = "", onDismiss
                 TextButton(onClick = {
                     cal.set(Calendar.HOUR_OF_DAY, state.hour); cal.set(Calendar.MINUTE, state.minute)
                     cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
+                    chosen = true
                     millis = cal.timeInMillis
                     pickTime = false
                 }) { Text("OK") }

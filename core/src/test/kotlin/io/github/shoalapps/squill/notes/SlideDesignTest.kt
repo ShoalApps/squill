@@ -74,4 +74,19 @@ class SlideDesignTest {
         assertEquals(32f, deck.slides[0].elements[0].size)
         assertEquals("Hi", deck.slides[0].elements[0].text)
     }
+
+    @Test fun aNewLayoutKeepsWhatWasWritten() {
+        var next = 100L
+        val before = Deck.contentSlide(1).let { s ->
+            s.copy(notes = "Say hello", elements = s.elements.map { if (it.bold) it.copy(text = "Squid", step = 1) else it } + Element(50, "rect", 0f, 0f, 10f, 10f))
+        }
+        val after = before.arranged(SlideLayout.COLUMNS) { next++ }
+        assertEquals("Say hello", after.notes)
+        assertEquals(listOf("Squid", "On one side", "On the other"), after.elements.filter { it.kind == "text" }.map { it.text })
+        assertEquals(1, after.elements.first { it.text == "Squid" }.step)
+        assertTrue(after.elements.any { it.kind == "rect" })
+        assertEquals(after.elements.size, after.elements.map { it.id }.toSet().size)
+        // Nowhere to put it is no reason to lose it.
+        assertEquals(listOf("Squid"), after.arranged(SlideLayout.BLANK) { next++ }.elements.filter { it.kind == "text" }.map { it.text })
+    }
 }

@@ -301,7 +301,8 @@ def main():
     tap("Jot down")
     tap("Reminder")
     type_text("kettle in 2 minutes")
-    tap("Set for", starts=True)
+    # Neither the suggestion nor the keyboard is dealt with first: the time in the words counts, and Save is in reach.
+    find("Will ring", starts=True)
     tap("Save")
     find("kettle")
     shell("input keyevent HOME")

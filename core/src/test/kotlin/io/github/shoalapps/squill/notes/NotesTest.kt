@@ -14,10 +14,22 @@ import java.io.File
 import java.util.Base64
 
 class MarkdownTest {
+    @Test fun separateLinesStaySeparateEverywhere() {
+        val note = "bread\nbutter\n\n- milk"
+        assertTrue("<p>bread<br>\nbutter</p>" in WebPage.export("Food", note))
+        val word = ByteArrayOutputStream().also { Docx.export(note, it) }.toByteArray()
+        assertEquals(note, Docx.import(word.inputStream()).trim())
+    }
+
+    @Test fun calloutsSayWhatTheyAreFor() {
+        assertEquals(CalloutTone.WARNING, CalloutTone.of("warning"))
+        assertEquals(CalloutTone.NOTE, CalloutTone.of("anything else"))
+    }
+
     @Test fun blocksAreRecognised() {
         val b = Markdown.parse("# Title\n\nSome text\nmore text\n\n- one\n- [x] done\n- [ ] todo\n1. first\n> said\n\n---\n```kt\nval a = 1\n```")
         assertEquals(Block.Heading(1, "Title", 0), b[0])
-        assertEquals(Block.Paragraph("Some text more text", 2), b[1])
+        assertEquals(Block.Paragraph("Some text\nmore text", 2), b[1])
         assertEquals(Block.Bullet(0, "one", 5), b[2])
         assertEquals(Block.Task(0, true, "done", 6), b[3])
         assertEquals(Block.Task(0, false, "todo", 7), b[4])
