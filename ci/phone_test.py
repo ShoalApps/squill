@@ -311,8 +311,9 @@ def main():
     expect(links > 0, "the notes the app starts with are linked")
     left, top, right, bottom = find("Graph of", starts=True)[3]
     tap("Cut links")
+    # Away from the sides, where a swipe means Back.
     # Where the notes settle isn't known here, so the cutter goes across and down until it catches a tentacle.
-    cuts = [(left + 40, y, right - 40, y) for y in range(top + 200, bottom - 100, 150)] + [(x, top + 40, x, bottom - 40) for x in range(left + 150, right - 100, 150)]
+    cuts = [(left + 150, y, right - 150, y) for y in range(top + 200, bottom - 100, 150)] + [(x, top + 40, x, bottom - 40) for x in range(left + 150, right - 100, 150)]
     for cut in cuts:
         shell("input swipe %d %d %d %d 500" % cut)
         time.sleep(1.5)
