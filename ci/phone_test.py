@@ -155,7 +155,10 @@ def done(what):
 def expect(condition, what):
     if not condition:
         shot("wrong")
-        raise SystemExit(f"Not true: {what}\n{crashes()}")
+        # Said in words too, as the log is quicker to reach than the pictures.
+        screen = [n[0] or n[1] for n in nodes() if n[0] or n[1]]
+        kept = shell(f"find /data/data/{PKG}/files -type f")
+        raise SystemExit(f"Not true: {what}\nOn the screen: {screen}\nFiles: {kept}\n{crashes()}")
 
 
 def main():
@@ -175,8 +178,12 @@ def main():
     tap("Note text")
     type_text("written in the old version")
     tap("Back")
-    # Build 39 can't list notes when the phone reaches its storage through a link, as this one does, so the file is looked at instead.
+    # The first save can take a moment on a busy emulator.
+    end = time.time() + 20
+    while "written in the old version" not in read("Untitled.md") and time.time() < end:
+        time.sleep(1)
     expect("written in the old version" in read("Untitled.md"), "the old version saved the note")
+    find("Untitled")
     for kind, canvas in (("New drawing", "Drawing canvas"), ("New painting", "Painting canvas")):
         tap("New checklist, drawing, painting or presentation")
         tap(kind)
