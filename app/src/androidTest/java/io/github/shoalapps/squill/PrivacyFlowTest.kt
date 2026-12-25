@@ -241,8 +241,8 @@ class TourTest {
     @Test fun theTourWalksThroughEveryPage() {
         var result: Boolean? = null
         rule.setContent { SquillTheme { TourScreen { result = it } } }
-        rule.waitUntilExactlyOneExists(hasText("Hello, I'm Squilly"), 5000)
-        rule.onNodeWithContentDescription("Squilly the squid").assertExists()
+        rule.waitUntilExactlyOneExists(hasText("Hello, I'm Coulter"), 5000)
+        rule.onNodeWithContentDescription("Coulter the cuttlefish").assertExists()
         listOf("Notes", "Links and the graph", "Drawing", "Painting", "Slides and documents", "Reminders", "Keeping things private", "Where should your notes live?").forEach { title ->
             rule.onNodeWithText("Next").performClick()
             rule.waitUntilExactlyOneExists(hasText(title), 5000)
