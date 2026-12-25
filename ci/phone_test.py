@@ -134,7 +134,7 @@ def crashes():
     out = []
     for i, line in enumerate(lines):
         if "FATAL EXCEPTION" in line and any(PKG in l for l in lines[i:i + 3]):
-            out += lines[i:i + 25]
+            out += lines[i:i + 60]
         elif re.search(r"(NoSuchMethodError|NoSuchFieldError|ClassNotFoundException|NoClassDefFoundError|SerializationException|UnsatisfiedLinkError)", line):
             out.append(line)
     return "\n".join(out)
