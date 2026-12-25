@@ -45,16 +45,43 @@ jobs:
           SHOAL_KEY_ALIAS: ${{ secrets.SHOAL_KEY_ALIAS }}
         run: ./gradlew assembleRelease testDebugUnitTest :core:test :desktop:test --stacktrace
 
-      - name: Publish release
+      - name: Name the files
         run: |
           cp app/build/outputs/apk/release/app-release.apk CuttleNotes.apk
           # Installed copies of Shoal look for the update under the old name.
           cp CuttleNotes.apk Squill.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apk
+          path: |
+            CuttleNotes.apk
+            Squill.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes.md
+
+  # The same file that will be published is installed and used first.
+  phone:
+    needs: build
+    uses: ./.github/workflows/phone-test.yml
+
+  publish:
+    needs: phone
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: apk
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-notes
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: build-${{ github.run_number }}
           name: CuttleNotes build ${{ github.run_number }}
-          body_path: ${{ runner.temp }}/release-notes.md
+          body_path: release-notes.md
+          target_commitish: ${{ github.sha }}
           files: |
             CuttleNotes.apk
             Squill.apk
