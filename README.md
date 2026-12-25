@@ -23,7 +23,7 @@ Notes, links and reminders, as ordinary files on your phone. A Material You note
 
 ## Private by choice
 
-- **Squilly's tour** shows what each part of CuttleNotes does on first run, and again from Settings.
+- **Coulter's tour** shows what each part of CuttleNotes does on first run, and again from Settings.
 - **Where notes live**: private to CuttleNotes, or `Documents/CuttleNotes` as ordinary files other apps can open. If you already keep them in `Documents/Squill`, they stay there. Settings moves everything, and only removes the originals once it has all arrived.
 - **Encrypt all notes**: AES-256-GCM under a password that's never stored. CuttleNotes asks for it when it opens and locks after five minutes away. File names stay visible, and backups aren't encrypted. The computer can encrypt its folder too, under its own password, in Devices. Reminders on the phone stay unencrypted, in private storage, so they can still ring while notes are locked.
 - **Locked notes**: a separate encrypted vault with its own password, names included. It stays out of the list, search, graph and sync, and locks when you leave.
