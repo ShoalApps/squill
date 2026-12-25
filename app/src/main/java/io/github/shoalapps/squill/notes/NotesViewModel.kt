@@ -264,6 +264,25 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
         if (updated != note.body) vault.save(fromPath, updated, note.pinned, note.colour)
     }
 
+    /** Cuts the links between each pair of notes, and hands back what's needed to undo it. */
+    fun cutLinks(pairs: List<Pair<GraphNode, GraphNode>>, onDone: (List<LinkCut>) -> Unit) = act(onDone) { vault.cutLinks(pairs) }
+    fun mendLinks(cuts: List<LinkCut>, onDone: (Boolean) -> Unit) = act(onDone) { vault.mendLinks(cuts) }
+
+    /** Does something to each of several items. One that can't be done doesn't stop the rest, but it is mentioned. */
+    private fun <T : Any> each(paths: Collection<String>, onDone: (List<T>) -> Unit = {}, block: (String) -> T) = act(onDone) {
+        paths.mapNotNull { runCatching { block(it) }.getOrNull() }.also {
+            val missed = paths.size - it.size
+            if (missed > 0) _problem.value = if (missed == 1) "One item couldn't be changed" else "$missed items couldn't be changed"
+        }
+    }
+
+    /** Hands back where each one is in the trash, for [restoreAll]. */
+    fun trashAll(paths: Collection<String>, onDone: (List<String>) -> Unit) = each(paths, onDone) { vault.trash(it) }
+    fun restoreAll(trashed: Collection<String>) = each<Note>(trashed) { vault.restore(it) }
+    fun moveAll(paths: Collection<String>, folder: String) = each<String>(paths) { vault.moveItem(it, folder) }
+    fun pinAll(paths: Collection<String>, pinned: Boolean) = each<Note>(paths) { p -> vault.read(p).let { vault.save(p, it.body, pinned, it.colour) } }
+    fun colourAll(paths: Collection<String>, colour: String?) = each<Note>(paths) { p -> vault.read(p).let { vault.save(p, it.body, it.pinned, colour) } }
+
     private fun seedOnce() {
         val marker = File(root, ".seeded")
         if (marker.exists()) return

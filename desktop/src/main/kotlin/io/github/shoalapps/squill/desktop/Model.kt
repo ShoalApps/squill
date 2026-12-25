@@ -1,6 +1,10 @@
 package io.github.shoalapps.squill.desktop
 
 import io.github.shoalapps.squill.Reminder
+import io.github.shoalapps.squill.notes.GraphNode
+import io.github.shoalapps.squill.notes.LinkCut
+import io.github.shoalapps.squill.notes.cutLinks
+import io.github.shoalapps.squill.notes.mendLinks
 import io.github.shoalapps.squill.reminders.ReminderStore
 
 import io.github.shoalapps.squill.notes.Deck
@@ -358,6 +362,10 @@ class Model(val root: File, private val hosting: Boolean = true, private val dev
         if (updated != note.body) vault.save(fromPath, updated, note.pinned, note.colour)
         updated != note.body
     }
+
+    /** Cuts the links between each pair of notes, and hands back what's needed to undo it. */
+    fun cutLinks(pairs: List<Pair<GraphNode, GraphNode>>, onDone: (List<LinkCut>) -> Unit) = act(onDone) { vault.cutLinks(pairs) }
+    fun mendLinks(cuts: List<LinkCut>, onDone: (Boolean) -> Unit) = act(onDone) { vault.mendLinks(cuts) }
 
     fun unlink(fromPath: String, target: String) = act<Unit> {
         val note = vault.read(fromPath)

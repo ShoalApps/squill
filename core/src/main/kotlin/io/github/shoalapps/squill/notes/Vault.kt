@@ -406,11 +406,12 @@ class Vault(val root: File, historyClock: () -> Long = System::currentTimeMillis
     }
 
     /** Puts a note in the trash, keeping its folder so it can go back. */
-    fun trash(path: String) {
+    fun trash(path: String): String {
         val from = at(path)
         val to = freeInTrash(path)
         to.parentFile?.mkdirs()
         moveWithHistory(from, to, listOf(path to relative(to)))
+        return to.relativeTo(trash).invariantSeparatorsPath
     }
 
     /** Puts a folder and everything in it in the trash. */

@@ -4,10 +4,13 @@ package io.github.shoalapps.squill.notes
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,13 +27,18 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -45,12 +53,15 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -61,10 +72,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -73,6 +86,7 @@ import androidx.compose.ui.unit.dp
 import io.github.shoalapps.squill.Prefs
 import io.github.shoalapps.squill.R
 import io.github.shoalapps.squill.focusWhenShown
+import kotlinx.coroutines.launch
 
 /** How many of a note's tasks can be ticked from its card. The rest are a tap away. */
 private const val CARD_TASKS = 5
@@ -82,8 +96,8 @@ private sealed interface Ask {
     data object NewFolder : Ask
     data class RenameFolder(val path: String) : Ask
     data class RenameNote(val note: Note) : Ask
-    data class Colour(val note: Note) : Ask
-    data class Move(val note: Note) : Ask
+    data class Colour(val paths: Set<String>, val current: String?) : Ask
+    data class Move(val paths: Set<String>, val current: String) : Ask
     data object Sort : Ask
 }
 
@@ -108,7 +122,8 @@ fun NotesScreen(
     var menu by remember { mutableStateOf(false) }
     var newMenu by remember { mutableStateOf(false) }
     var ask by remember { mutableStateOf<Ask?>(null) }
-    var cardMenu by remember { mutableStateOf<String?>(null) }
+    // The paths of everything selected. Holding a card starts it, and it ends when nothing is left.
+    var chosen by rememberSaveable(folder, tag, saver = pathsSaver) { mutableStateOf(emptySet<String>()) }
     var folderMenu by remember { mutableStateOf<String?>(null) }
     val snackbars = remember { SnackbarHostState() }
     LaunchedEffect(problem) {
@@ -157,13 +172,41 @@ fun NotesScreen(
             else -> d.folder == folder
         }
     }.sortedByDescending { it.modified }
+    val here = remember(shown, drawings, artworks, presentations) { (shown.map { it.note.path } + drawings.map { it.path } + artworks.map { it.path } + presentations.map { it.path }).toSet() }
+    // Something deleted, renamed or searched away isn't selected any more, or it would be acted on unseen.
+    val selected = chosen intersect here
+    val selecting = selected.isNotEmpty()
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun toggle(path: String) { chosen = if (path in selected) selected - path else selected + path }
+    fun hold(path: String) { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); toggle(path) }
+    fun tap(path: String) { if (selecting) toggle(path) else onOpen(path) }
+    if (selecting) BackHandler { chosen = emptySet() }
     val pinned = shown.filter { it.note.pinned }
     val others = shown.filterNot { it.note.pinned }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbars) },
         topBar = {
-            TopAppBar(
+            if (selecting) SelectionBar(
+                library, selected, all = selected.size == here.size,
+                onClear = { chosen = emptySet() },
+                onAll = { chosen = if (selected.size == here.size) emptySet() else here },
+                onDelete = {
+                    val paths = selected
+                    paths.forEach(onBeforeChange)
+                    chosen = emptySet()
+                    vm.trashAll(paths) { binned ->
+                        if (binned.isNotEmpty()) scope.launch {
+                            snackbars.currentSnackbarData?.dismiss()
+                            val words = if (binned.size == 1) "Moved to the trash" else "${binned.size} items moved to the trash"
+                            if (snackbars.showSnackbar(words, actionLabel = "Undo", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) vm.restoreAll(binned)
+                        }
+                    }
+                },
+                onPin = { notes, pin -> notes.forEach(onBeforeChange); vm.pinAll(notes, pin); chosen = emptySet() },
+                onAsk = { selected.forEach(onBeforeChange); ask = it },
+            ) else TopAppBar(
                 navigationIcon = {
                     when {
                         searching -> IconButton(onClick = { searching = false; query = "" }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close search") }
@@ -211,7 +254,7 @@ fun NotesScreen(
             )
         },
         floatingActionButton = {
-            Box {
+            if (!selecting) Box {
                 ExtendedFloatingActionButton(
                     onClick = { newMenu = true },
                     // The button's own label is hidden from screen readers, so name it for them.
@@ -269,12 +312,12 @@ fun NotesScreen(
             if (pinned.isNotEmpty()) {
                 item(span = StaggeredGridItemSpan.FullLine, key = "pinned") { Label("Pinned") }
                 items(pinned, key = { it.note.path }) { info ->
-                    NoteCard(info, info.note.path == openPath, cardMenu == info.note.path, filtering, onOpen, { cardMenu = it }, vm, onBeforeChange, search) { ask = it }
+                    NoteCard(info, info.note.path == openPath, info.note.path in selected, selecting, filtering, ::tap, ::hold, vm, onBeforeChange, search)
                 }
                 if (others.isNotEmpty()) item(span = StaggeredGridItemSpan.FullLine, key = "others") { Label("Others") }
             }
             items(others, key = { it.note.path }) { info ->
-                NoteCard(info, info.note.path == openPath, cardMenu == info.note.path, filtering, onOpen, { cardMenu = it }, vm, onBeforeChange, search) { ask = it }
+                NoteCard(info, info.note.path == openPath, info.note.path in selected, selecting, filtering, ::tap, ::hold, vm, onBeforeChange, search)
             }
             if (drawings.isNotEmpty()) {
                 item(span = StaggeredGridItemSpan.FullLine, key = "drawings") { Label("Drawings") }
@@ -282,15 +325,13 @@ fun NotesScreen(
                     Box {
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                            border = if (d.path == openPath) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
-                            modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(d.path) }, onLongClick = { cardMenu = d.path }),
+                            border = edge(d.path == openPath, d.path in selected),
+                            modifier = Modifier.fillMaxWidth().selectable(d.path in selected, selecting, { tap(d.path) }, { hold(d.path) }),
                         ) {
                             SketchPicture(d.sketch, Modifier.fillMaxWidth().height(120.dp))
                             Text(d.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(10.dp))
                         }
-                        DropdownMenu(cardMenu == d.path, { cardMenu = null }) {
-                            DropdownMenuItem({ Text("Delete") }, onClick = { cardMenu = null; onBeforeChange(d.path); vm.trash(d.path) })
-                        }
+                        if (selecting) Mark(d.path in selected)
                     }
                 }
             }
@@ -300,8 +341,8 @@ fun NotesScreen(
                     Box {
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                            border = if (d.path == openPath) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
-                            modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(d.path) }, onLongClick = { cardMenu = d.path }),
+                            border = edge(d.path == openPath, d.path in selected),
+                            modifier = Modifier.fillMaxWidth().selectable(d.path in selected, selecting, { tap(d.path) }, { hold(d.path) }),
                         ) {
                             val picture = remember(d.modified, d.size) {
                                 d.thumbnail?.let { runCatching { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull() }
@@ -309,9 +350,7 @@ fun NotesScreen(
                             if (picture != null) androidx.compose.foundation.Image(picture.asImageBitmap(), null, Modifier.fillMaxWidth().height(120.dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                             Text(d.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(10.dp))
                         }
-                        DropdownMenu(cardMenu == d.path, { cardMenu = null }) {
-                            DropdownMenuItem({ Text("Delete") }, onClick = { cardMenu = null; onBeforeChange(d.path); vm.trash(d.path) })
-                        }
+                        if (selecting) Mark(d.path in selected)
                     }
                 }
             }
@@ -321,16 +360,14 @@ fun NotesScreen(
                     Box {
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                            border = if (d.path == openPath) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
-                            modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(d.path) }, onLongClick = { cardMenu = d.path }),
+                            border = edge(d.path == openPath, d.path in selected),
+                            modifier = Modifier.fillMaxWidth().selectable(d.path in selected, selecting, { tap(d.path) }, { hold(d.path) }),
                         ) {
                             SlideView(d.deck.slides.first(), Modifier.fillMaxWidth())
                             Text(d.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 10.dp))
                             Text(if (d.deck.slides.size == 1) "1 slide" else "${d.deck.slides.size} slides", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 10.dp, bottom = 10.dp))
                         }
-                        DropdownMenu(cardMenu == d.path, { cardMenu = null }) {
-                            DropdownMenuItem({ Text("Delete") }, onClick = { cardMenu = null; onBeforeChange(d.path); vm.trash(d.path) })
-                        }
+                        if (selecting) Mark(d.path in selected)
                     }
                 }
             }
@@ -347,9 +384,9 @@ fun NotesScreen(
     when (val a = ask) {
         Ask.NewFolder -> NameDialog("New folder", "", onDismiss = { ask = null }) { vm.createFolder(folder, it); ask = null }
         is Ask.RenameFolder -> NameDialog("Rename folder", a.path.substringAfterLast('/'), onDismiss = { ask = null }) { vm.renameFolder(a.path, it); ask = null }
-        is Ask.RenameNote -> NameDialog("Rename note", a.note.title, onDismiss = { ask = null }) { vm.move(a.note.path, a.note.folder, it); ask = null }
-        is Ask.Colour -> ColourDialog(a.note.colour, onDismiss = { ask = null }) { vm.save(a.note.path, a.note.body, a.note.pinned, it); ask = null }
-        is Ask.Move -> FolderPicker(library.folders, a.note.folder, onDismiss = { ask = null }) { vm.move(a.note.path, it, a.note.title); ask = null }
+        is Ask.RenameNote -> NameDialog("Rename note", a.note.title, onDismiss = { ask = null }) { vm.move(a.note.path, a.note.folder, it); ask = null; chosen = emptySet() }
+        is Ask.Colour -> ColourDialog(a.current, onDismiss = { ask = null }) { vm.colourAll(a.paths, it); ask = null; chosen = emptySet() }
+        is Ask.Move -> FolderPicker(library.folders, a.current, onDismiss = { ask = null }) { vm.moveAll(a.paths, it); ask = null; chosen = emptySet() }
         Ask.Sort -> AlertDialog(
             onDismissRequest = { ask = null },
             title = { Text("Sort notes") },
@@ -368,6 +405,71 @@ fun NotesScreen(
     }
 }
 
+private val pathsSaver = androidx.compose.runtime.saveable.listSaver<androidx.compose.runtime.MutableState<Set<String>>, String>(
+    // A huge selection is let go when the screen is rebuilt, as Android limits how much can be kept.
+    save = { if (it.value.size <= 500) it.value.toList() else emptyList() }, restore = { mutableStateOf(it.toSet()) },
+)
+
+/** What can be done to everything selected, across the top of the list. */
+@Composable
+private fun SelectionBar(
+    library: Library, selected: Set<String>, all: Boolean,
+    onClear: () -> Unit, onAll: () -> Unit, onDelete: () -> Unit,
+    onPin: (Set<String>, Boolean) -> Unit, onAsk: (Ask) -> Unit,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var menu by remember { mutableStateOf(false) }
+    val notes = library.notes.map { it.note }.filter { it.path in selected }
+    val paths = notes.map { it.path }.toSet()
+    TopAppBar(
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+        navigationIcon = { IconButton(onClick = onClear) { Icon(Icons.Default.Close, contentDescription = "Stop selecting") } },
+        title = { Text("${selected.size} selected", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        actions = {
+            IconButton(onClick = onAll) { Icon(painterResource(R.drawable.ic_select_all), contentDescription = if (all) "Select none" else "Select all") }
+            IconButton(onClick = { onAsk(Ask.Move(selected, selected.map { it.substringBeforeLast('/', "") }.distinct().singleOrNull().orEmpty())) }) { Icon(painterResource(R.drawable.ic_folder), contentDescription = "Move to folder") }
+            IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "Delete") }
+            // Pinning, colours and the rest are only for notes.
+            if (notes.isNotEmpty()) Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More actions") }
+                DropdownMenu(menu, { menu = false }) {
+                    val pin = notes.any { !it.pinned }
+                    DropdownMenuItem({ Text(if (pin) "Pin" else "Unpin") }, onClick = { menu = false; onPin(paths, pin) }, leadingIcon = { Icon(painterResource(R.drawable.ic_pin), null) })
+                    DropdownMenuItem({ Text("Colour") }, onClick = { menu = false; onAsk(Ask.Colour(paths, notes.map { it.colour }.distinct().singleOrNull())) }, leadingIcon = { Icon(painterResource(R.drawable.ic_palette), null) })
+                    if (selected.size == 1) DropdownMenuItem({ Text("Rename") }, onClick = { menu = false; onAsk(Ask.RenameNote(notes.single())) }, leadingIcon = { Icon(Icons.Default.Edit, null) })
+                    DropdownMenuItem({ Text("Share") }, onClick = {
+                        menu = false
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                            .putExtra(android.content.Intent.EXTRA_SUBJECT, notes.singleOrNull()?.title ?: "${notes.size} notes")
+                            .putExtra(android.content.Intent.EXTRA_TEXT, notes.singleOrNull()?.body ?: notes.joinToString("\n\n") { "# ${it.title}\n\n${it.body.trim()}" })
+                        // Very long notes can be more than Android will pass between apps.
+                        runCatching { context.startActivity(android.content.Intent.createChooser(send, null)) }
+                            .onFailure { android.widget.Toast.makeText(context, "That's too much to share at once", android.widget.Toast.LENGTH_LONG).show() }
+                    }, leadingIcon = { Icon(Icons.Default.Share, null) })
+                }
+            }
+        },
+    )
+}
+
+/** Taps and holds for a card, which also say whether it's selected to a screen reader. */
+private fun Modifier.selectable(selected: Boolean, selecting: Boolean, onTap: () -> Unit, onHold: () -> Unit): Modifier =
+    combinedClickable(onClick = onTap, onLongClick = onHold, onLongClickLabel = "Select").then(if (selecting) Modifier.semantics { this.selected = selected } else Modifier)
+
+@Composable
+private fun edge(open: Boolean, selected: Boolean) =
+    if (open || selected) androidx.compose.foundation.BorderStroke(if (selected) 3.dp else 2.dp, MaterialTheme.colorScheme.primary) else null
+
+/** The tick in the corner of a card while things are being selected. */
+@Composable
+private fun BoxScope.Mark(selected: Boolean) {
+    val c = MaterialTheme.colorScheme
+    Box(
+        Modifier.align(Alignment.TopEnd).padding(8.dp).size(24.dp).clip(CircleShape).background(if (selected) c.primary else c.surface).border(2.dp, if (selected) c.primary else c.outline, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { if (selected) Icon(Icons.Default.Check, null, Modifier.size(16.dp), tint = c.onPrimary) }
+}
+
 @Composable
 private fun Label(text: String) {
     Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
@@ -377,14 +479,14 @@ private fun Label(text: String) {
 private fun NoteCard(
     info: NoteInfo,
     open: Boolean,
-    menu: Boolean,
+    selected: Boolean,
+    selecting: Boolean,
     showFolder: Boolean,
-    onOpen: (String) -> Unit,
-    onMenu: (String?) -> Unit,
+    onTap: (String) -> Unit,
+    onHold: (String) -> Unit,
     vm: NotesViewModel,
     onBeforeChange: (String) -> Unit,
     search: NoteSearch,
-    onAsk: (Ask) -> Unit,
 ) {
     val note = info.note
     val colour = NoteColours.background(note.colour)
@@ -395,8 +497,8 @@ private fun NoteCard(
     Box {
         Card(
             colors = CardDefaults.cardColors(containerColor = colour ?: MaterialTheme.colorScheme.surfaceContainerLow),
-            border = if (open) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
-            modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(note.path) }, onLongClick = { onMenu(note.path) }),
+            border = edge(open, selected),
+            modifier = Modifier.fillMaxWidth().selectable(selected, selecting, { onTap(note.path) }, { onHold(note.path) }),
         ) {
             Column(Modifier.padding(14.dp)) {
                 Row(verticalAlignment = Alignment.Top) {
@@ -412,7 +514,8 @@ private fun NoteCard(
                     val done = t.checked == true
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                            .toggleable(done, role = Role.Checkbox) { onBeforeChange(note.path); vm.tick(note.path, t) },
+                            // While selecting, a tap anywhere on the card is about the card.
+                            .then(if (selecting) Modifier else Modifier.toggleable(done, role = Role.Checkbox) { onBeforeChange(note.path); vm.tick(note.path, t) }),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Checkbox(done, null)
@@ -429,16 +532,7 @@ private fun NoteCard(
                 }
             }
         }
-        DropdownMenu(menu, { onMenu(null) }) {
-            DropdownMenuItem({ Text(if (note.pinned) "Unpin" else "Pin") }, onClick = {
-                onMenu(null); onBeforeChange(note.path)
-                vm.save(note.path, vm.vault.read(note.path).body, !note.pinned, note.colour)
-            })
-            DropdownMenuItem({ Text("Colour") }, onClick = { onMenu(null); onBeforeChange(note.path); onAsk(Ask.Colour(vm.vault.read(note.path))) })
-            DropdownMenuItem({ Text("Rename") }, onClick = { onMenu(null); onBeforeChange(note.path); onAsk(Ask.RenameNote(note)) })
-            DropdownMenuItem({ Text("Move to folder") }, onClick = { onMenu(null); onBeforeChange(note.path); onAsk(Ask.Move(note)) })
-            DropdownMenuItem({ Text("Delete") }, onClick = { onMenu(null); onBeforeChange(note.path); vm.trash(note.path) })
-        }
+        if (selecting) Mark(selected)
     }
 }
 

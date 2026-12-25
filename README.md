@@ -28,7 +28,8 @@ Notes, links and reminders, as ordinary files on your phone. A Material You note
 - **Encrypt all notes**: AES-256-GCM under a password that's never stored. CuttleNotes asks for it when it opens and locks after five minutes away. File names stay visible, and backups aren't encrypted. The computer can encrypt its folder too, under its own password, in Devices. Reminders on the phone stay unencrypted, in private storage, so they can still ring while notes are locked.
 - **Locked notes**: a separate encrypted vault with its own password, names included. It stays out of the list, search, graph and sync, and locks when you leave.
 - **Forgetting a password loses those notes for good.** There's no recovery.
-- **Graph linking**: drag one note onto another on the phone to link them, with Undo.
+- **A living graph**: every note is a little cuttlefish and every link a tentacle. Drag one note onto another to link them, or tap Cut links and swipe across a tentacle to unlink them. Both have Undo.
+- **Selecting**: hold a note, drawing, painting or presentation, then select more or all of them to delete, move, pin, colour or share together.
 - **Open with CuttleNotes**: pictures open as paintings, and `.md`, `.docx`, `.pptx`, `.ora` and `.kra` files come in too. Formats Android can't decode, such as SVG and most TIFF, are refused with a message.
 
 ## Drawing

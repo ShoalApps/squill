@@ -86,6 +86,17 @@ def type_text(words):
     time.sleep(1)
 
 
+def hold(label, starts=False):
+    left, top, right, bottom = find(label, starts)[3]
+    x, y = (left + right) // 2, (top + bottom) // 2
+    shell(f"input swipe {x} {y} {x} {y} 1000")
+    time.sleep(1.2)
+
+
+def graph_links():
+    return int(re.search(r"and (\d+) links", find("Graph of", starts=True)[1]).group(1))
+
+
 def hide_keyboard():
     # Back leaves the screen instead when there's no keyboard to hide.
     if "mInputShown=true" in shell("dumpsys input_method"):
@@ -296,6 +307,43 @@ def main():
     restart()
     tap("Graph")
     done("graph")
+    links = graph_links()
+    expect(links > 0, "the notes the app starts with are linked")
+    left, top, right, bottom = find("Graph of", starts=True)[3]
+    tap("Cut links")
+    # Away from the sides, where a swipe means Back.
+    # Where the notes settle isn't known here, so the cutter goes across and down until it catches a tentacle.
+    cuts = [(left + 150, y, right - 150, y) for y in range(top + 200, bottom - 100, 150)] + [(x, top + 40, x, bottom - 40) for x in range(left + 150, right - 100, 150)]
+    for cut in cuts:
+        shell("input swipe %d %d %d %d 500" % cut)
+        time.sleep(1.5)
+        if graph_links() < links:
+            break
+    expect(graph_links() < links, "swiping across a tentacle cuts a link")
+    shot("cut")
+    tap("Undo")
+    time.sleep(1.5)
+    expect(graph_links() == links, "undo puts the link back")
+    done("cutting links in the graph")
+
+    restart()
+    tap("Notes")
+    kept = sorted(files())
+    hold("Untitled")
+    find("1 selected")
+    tap("Select all")
+    time.sleep(1)
+    many = int(find("Stop selecting") and [n[0] for n in nodes() if n[0].endswith(" selected")][0].split()[0])
+    expect(many > 5, f"everything is selected, got {many}")
+    shot("selected")
+    tap("Delete")
+    find(f"{many} items moved to the trash")
+    expect(not any(f.endswith((".md", ".svg", ".ora", ".deck")) for f in files()), "everything selected was deleted")
+    tap("Undo")
+    find("Untitled")
+    time.sleep(1.5)
+    expect(sorted(files()) == kept, "undo brings everything back")
+    done("selecting, deleting and undoing")
 
     tap("Reminders")
     tap("Jot down")

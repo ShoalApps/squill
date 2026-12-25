@@ -7,6 +7,8 @@ plugins {
 }
 
 kotlin {
+    // How the graph is drawn, which the phone app builds too.
+    sourceSets["main"].kotlin.srcDir("../shared/src/main/kotlin")
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 }
 

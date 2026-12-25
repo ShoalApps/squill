@@ -162,6 +162,8 @@ fun SquillHome(reminders: RemindersViewModel, notes: NotesViewModel) {
                         library, graphFocus, onClearFocus = { graphFocus = null },
                         onLink = { from, target, done -> notes.linkNotes(from, target, done) },
                         onUnlink = { from, target -> notes.unlink(from, target) },
+                        onCut = { pairs, done -> notes.cutLinks(pairs, done) },
+                        onMend = { cuts, done -> notes.mendLinks(cuts, done) },
                         onOpen = { node ->
                             val path = node.path
                             if (path != null) { openPath = path; tab = Tab.NOTES }
