@@ -175,7 +175,8 @@ def main():
     tap("Note text")
     type_text("written in the old version")
     tap("Back")
-    find("Untitled")
+    # Build 39 can't list notes when the phone reaches its storage through a link, as this one does, so the file is looked at instead.
+    expect("written in the old version" in read("Untitled.md"), "the old version saved the note")
     for kind, canvas in (("New drawing", "Drawing canvas"), ("New painting", "Painting canvas")):
         tap("New checklist, drawing, painting or presentation")
         tap(kind)
