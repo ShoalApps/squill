@@ -82,6 +82,55 @@ object Links {
         return text.removeSuffix(link).trimEnd().let { if (it.isEmpty()) "" else "$it\n" }
     }
 
+    /**
+     * Takes out every link to [to]. The words of a link in a sentence stay, as only the link was unwanted, but a link
+     * standing by itself at the end of a note, which is what linking in the graph adds, goes altogether.
+     */
+    fun cut(text: String, to: GraphNode, resolver: Resolver): String {
+        fun meant(target: String): Boolean {
+            val path = resolver.resolve(target)
+            return if (path != null) path == to.path else to.path == null && to.id == "unwritten:${target.substringBefore('#').trim().removeSuffix(".md").lowercase()}"
+        }
+        val lines = text.split('\n').toMutableList()
+        val fenced = codeRanges(text)
+        var at = lines.size - 1
+        var start = text.length + 1
+        while (at >= 0) {
+            start -= lines[at].length + 1
+            val line = lines[at].trim()
+            if (line.isNotEmpty()) {
+                val link = alone.matchEntire(line) ?: break
+                if (fenced.any { start in it } || (at > 0 && lines[at - 1].isNotBlank())) break
+                if (meant(link.groupValues[1])) {
+                    lines.removeAt(at)
+                    if (at > 0) { at--; start -= lines[at].length + 1; lines.removeAt(at) }
+                }
+            }
+            at--
+        }
+        val kept = lines.joinToString("\n").let { if (it == text) it else it.trimEnd().let { t -> if (t.isEmpty()) "" else "$t\n" } }
+        val code = codeRanges(kept)
+        val wiki = wikiAny.replace(kept) { m ->
+            if (code.any { m.range.first in it } || escaped(kept, m.range.first) || !meant(m.groupValues[1])) m.value
+            else m.groupValues[2].removePrefix("|").trim().ifEmpty { m.groupValues[1].trim() }
+        }
+        val still = codeRanges(wiki)
+        return markdownAny.replace(wiki) { m ->
+            if ("://" in m.groupValues[2] || still.any { m.range.first in it } || escaped(wiki, m.range.first) || !meant(decode(m.groupValues[2]))) m.value
+            else m.groupValues[1]
+        }
+    }
+
+    private fun escaped(text: String, at: Int): Boolean {
+        var i = at - 1
+        while (i >= 0 && text[i] == '\\') i--
+        return (at - 1 - i) % 2 == 1
+    }
+
+    private val alone = Regex("\\[\\[([^\\]|\\n]+)]]")
+    private val wikiAny = Regex("!?\\[\\[([^\\]|\\n]+)(\\|[^\\]\\n]*)?]]")
+    private val markdownAny = Regex("!?\\[([^\\[\\]\\n]*)]\\(([^()#\\n]+\\.md)(?:#[^()\\n]*)?\\)", RegexOption.IGNORE_CASE)
+
     /** The drawing or painting an ![[embed]] means: a full path wins, then the name nearest the top. */
     fun resolveEmbed(target: String, paths: Collection<String>): String? = paths.firstOrNull { it == target }
         ?: paths.firstOrNull { it.equals(target, ignoreCase = true) }

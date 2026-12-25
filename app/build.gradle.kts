@@ -49,6 +49,9 @@ android {
         }
     }
 
+    // How the graph is drawn, which the computer app builds too.
+    sourceSets["main"].kotlin.srcDir("../shared/src/main/kotlin")
+
     // Packed inside the APK, for a smaller download.
     packaging { jniLibs { useLegacyPackaging = true } }
 

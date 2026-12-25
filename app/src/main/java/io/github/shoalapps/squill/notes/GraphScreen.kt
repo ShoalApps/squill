@@ -5,12 +5,15 @@ package io.github.shoalapps.squill.notes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.FilterChip
@@ -46,14 +49,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
-/** Every note as a dot, every link as a line. Drag and pinch to look around; tap a dot to open it. */
+/** Every note as a cuttlefish, every link as a tentacle. Drag and pinch to look around; tap a note to open it. */
 @Composable
 fun GraphScreen(
     library: Library, focus: String?, onClearFocus: () -> Unit,
     onLink: (String, String, (Boolean) -> Unit) -> Unit = { _, _, _ -> },
     onUnlink: (String, String) -> Unit = { _, _ -> },
+    onCut: (List<Pair<GraphNode, GraphNode>>, (List<LinkCut>) -> Unit) -> Unit = { _, _ -> },
+    onMend: (List<LinkCut>, (Boolean) -> Unit) -> Unit = { _, _ -> },
     onOpen: (GraphNode) -> Unit, onSettings: () -> Unit,
 ) {
+    var cutting by rememberSaveable { mutableStateOf(false) }
+    if (cutting) androidx.activity.compose.BackHandler { cutting = false }
     val snackbars = remember { androidx.compose.material3.SnackbarHostState() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val lastLayout = remember { arrayOfNulls<GraphLayout>(1) }
@@ -71,15 +78,29 @@ fun GraphScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(showUnwritten, { showUnwritten = !showUnwritten }, label = { Text("Unwritten notes") })
+                if (graph.edges.isNotEmpty() || cutting) FilterChip(
+                    cutting, { cutting = !cutting }, label = { Text("Cut links") },
+                    leadingIcon = { Icon(androidx.compose.ui.res.painterResource(io.github.shoalapps.squill.R.drawable.ic_cut), null, Modifier.size(18.dp)) },
+                )
                 if (focus != null) FilterChip(true, onClearFocus, label = { Text("Just this note") })
             }
-            if (graph.nodes.size > 1) Text("Drag one note onto another to link them", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+            if (graph.nodes.size > 1) Text(if (cutting) "Swipe across a tentacle to unlink its notes" else "Drag one note onto another to link them", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
             if (graph.nodes.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No notes to show yet") }
             } else {
-                GraphCanvas(graph, lastLayout, onOpen, onJoin = { from, to ->
+                GraphCanvas(graph, lastLayout, cutting, onOpen, onCut = { pairs ->
+                    onCut(pairs) { cuts ->
+                        if (cuts.isNotEmpty()) scope.launch {
+                            snackbars.currentSnackbarData?.dismiss()
+                            val words = pairs.singleOrNull()?.let { (a, b) -> "Unlinked ${a.title} and ${b.title}" } ?: "Cut ${pairs.size} links"
+                            if (snackbars.showSnackbar(words, actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Long) == androidx.compose.material3.SnackbarResult.ActionPerformed) onMend(cuts) { whole ->
+                                if (!whole) scope.launch { snackbars.showSnackbar("A note has changed since, so its link wasn't put back") }
+                            }
+                        }
+                    }
+                }, onJoin = { from, to ->
                     // Dragging a note that isn't written yet links the other way round.
                     val (source, destination) = if (from.path != null) from to to else to to from
                     val path = source.path
@@ -100,7 +121,7 @@ fun GraphScreen(
 }
 
 @Composable
-private fun GraphCanvas(graph: Graph, last: Array<GraphLayout?>, onOpen: (GraphNode) -> Unit, onJoin: (GraphNode, GraphNode) -> Unit, modifier: Modifier) {
+private fun GraphCanvas(graph: Graph, last: Array<GraphLayout?>, cutting: Boolean, onOpen: (GraphNode) -> Unit, onCut: (List<Pair<GraphNode, GraphNode>>) -> Unit, onJoin: (GraphNode, GraphNode) -> Unit, modifier: Modifier) {
     // Notes keep their places when the graph changes, so linking two doesn't scramble the rest.
     val layout = remember(graph) { GraphLayout(graph, from = last[0]).also { last[0] = it } }
     var frame by remember { mutableIntStateOf(0) }
@@ -121,6 +142,13 @@ private fun GraphCanvas(graph: Graph, last: Array<GraphLayout?>, onOpen: (GraphN
             frame++
         }
     }
+    // Where each link crossed by the cutter was cut, and the cutter's own trail.
+    val struck = remember(graph) { androidx.compose.runtime.mutableStateMapOf<Int, Float>() }
+    val trail = remember { androidx.compose.runtime.mutableStateListOf<Offset>() }
+    val severed = remember { androidx.compose.runtime.mutableStateListOf<Severed>() }
+    LaunchedEffect(severed.size) {
+        while (severed.isNotEmpty()) { withFrameNanos { }; severed.removeAll { it.progress() >= 1f }; frame++ }
+    }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val c = MaterialTheme.colorScheme
     val measurer = rememberTextMeasurer(cacheSize = 256)
@@ -129,7 +157,7 @@ private fun GraphCanvas(graph: Graph, last: Array<GraphLayout?>, onOpen: (GraphN
     Canvas(
         modifier
             .semantics { contentDescription = "Graph of ${graph.nodes.size} notes and ${graph.edges.size} links" }
-            .pointerInput(layout) {
+            .pointerInput(layout, cutting) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val middleX = size.width / 2f
@@ -137,7 +165,16 @@ private fun GraphCanvas(graph: Graph, last: Array<GraphLayout?>, onOpen: (GraphN
                     fun worldX(x: Float) = (x - middleX - panX) / zoom
                     fun worldY(y: Float) = (y - middleY - panY) / zoom
                     val slop = viewConfiguration.touchSlop
-                    val grabbed = layout.nearest(worldX(down.position.x), worldY(down.position.y), 28.dp.toPx() / zoom)
+                    val grabbed = if (cutting) null else layout.nearest(worldX(down.position.x), worldY(down.position.y), 28.dp.toPx() / zoom)
+                    fun strike(from: Offset, to: Offset) = graph.edges.forEachIndexed { i, (a, b) ->
+                        if (i in struck) return@forEachIndexed
+                        val points = linkPoints(layout, a, b, i, frame, zoom, middleX + panX, middleY + panY, density)
+                        Tentacle.crossing(points, from.x, from.y, to.x, to.y)?.let {
+                            struck[i] = it
+                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                        }
+                    }
+                    struck.clear(); trail.clear()
                     // Keeps the note where it was grabbed, rather than jumping to the middle of the finger.
                     val grabX = if (grabbed != null) layout.x[grabbed] - worldX(down.position.x) else 0f
                     val grabY = if (grabbed != null) layout.y[grabbed] - worldY(down.position.y) else 0f
@@ -151,6 +188,23 @@ private fun GraphCanvas(graph: Graph, last: Array<GraphLayout?>, onOpen: (GraphN
                         val e = awaitPointerEvent()
                         val live = e.changes.filter { it.pressed }
                         if (live.isEmpty()) {
+                            trail.clear()
+                            if (cutting && !pinched) {
+                                // A tap on a tentacle cuts it too.
+                                if (!dragging) graph.edges.indices.map { i ->
+                                    val (a, b) = graph.edges[i]
+                                    i to Tentacle.nearest(linkPoints(layout, a, b, i, frame, zoom, middleX + panX, middleY + panY, density), down.position.x, down.position.y)
+                                }.minByOrNull { it.second.first }?.takeIf { it.second.first < 20.dp.toPx() }?.let { (i, hit) -> struck[i] = hit.second }
+                                if (struck.isNotEmpty()) {
+                                    struck.forEach { (i, where) ->
+                                        val (a, b) = graph.edges[i]
+                                        severed += Severed(graph.nodes[a].id, graph.nodes[b].id, where, linkPhase(i, frame))
+                                    }
+                                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                    onCut(struck.keys.map { i -> graph.edges[i].let { (a, b) -> graph.nodes[a] to graph.nodes[b] } })
+                                }
+                            }
+                            struck.clear()
                             if (grabbed != null) {
                                 layout.held = -1
                                 val target = dropOn
@@ -164,6 +218,7 @@ private fun GraphCanvas(graph: Graph, last: Array<GraphLayout?>, onOpen: (GraphN
                         if (live.size >= 2) {
                             // A second finger always means pinch, even if the first was on a note.
                             pinched = true
+                            struck.clear(); trail.clear()
                             if (layout.held >= 0) { layout.held = -1; dropOn = -1; layout.reheat(); settle++ }
                             val a = live[0].position; val b = live[1].position
                             val span = kotlin.math.hypot(b.x - a.x, b.y - a.y)
@@ -187,6 +242,13 @@ private fun GraphCanvas(graph: Graph, last: Array<GraphLayout?>, onOpen: (GraphN
                                     if (over >= 0 && over != dropOn) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                     dropOn = over
                                     frame++
+                                } else if (cutting) {
+                                    if (!pinched) {
+                                        strike(trail.lastOrNull() ?: down.position, p)
+                                        if (trail.isEmpty()) trail += down.position
+                                        trail += p
+                                        if (trail.size > 24) trail.removeAt(0)
+                                    }
                                 } else if (lastSpan == 0f) {
                                     panX += p.x - lastX; panY += p.y - lastY
                                     moved = true
@@ -211,27 +273,54 @@ private fun GraphCanvas(graph: Graph, last: Array<GraphLayout?>, onOpen: (GraphN
         }
         val middle = Offset(size.width / 2f + panX, size.height / 2f + panY)
         fun at(i: Int) = Offset(middle.x + layout.x[i] * zoom, middle.y + layout.y[i] * zoom)
-        graph.edges.forEach { (a, b) -> drawLine(c.outlineVariant, at(a), at(b), strokeWidth = 1.5.dp.toPx()) }
+        val colours = GraphColours(c.primary, c.background, c.tertiary, c.error)
+        val near = zoom.coerceIn(.6f, 1.6f)
+        val thick = 7.dp.toPx() * near
+        // Too many to draw with care, or too small to see it.
+        val plain = graph.edges.size > 400 || zoom < .35f
+        val apart = severed.associateBy { it.from to it.to }
+        graph.edges.forEachIndexed { i, (a, b) ->
+            if ((graph.nodes[a].id to graph.nodes[b].id) in apart) return@forEachIndexed
+            if (plain) drawLine(if (i in struck) colours.cut else colours.arm, at(a), at(b), strokeWidth = 2.dp.toPx())
+            else tentacle(linkPoints(layout, a, b, i, frame, zoom, middle.x, middle.y, density), thick, if (i in struck) colours.cut else colours.arm, colours.sucker.takeIf { zoom > .7f })
+        }
+        severed.forEach { s ->
+            val a = graph.nodes.indexOfFirst { it.id == s.from }
+            val b = graph.nodes.indexOfFirst { it.id == s.to }
+            if (a >= 0 && b >= 0) severedTentacle(tracePoints(at(a), at(b), s.phase, near * density), thick, colours.cut, s.at, s.progress())
+        }
         val labels = graph.nodes.size <= 60 || zoom > 1.2f
         val labelWidth = 130.dp.roundToPx()
         graph.nodes.forEachIndexed { i, node ->
             val p = at(i)
             if (p.x < -200f || p.y < -60f || p.x > size.width + 200f || p.y > size.height + 60f) return@forEachIndexed
-            val radius = (5f + 1.6f * node.links.coerceAtMost(12)).dp.toPx() * zoom.coerceIn(.6f, 1.6f)
-            if (i == dropOn) drawCircle(c.tertiary, radius + 10.dp.toPx(), p, style = Stroke(3.dp.toPx()))
-            if (i == layout.held) drawCircle(c.primary.copy(alpha = .25f), radius + 14.dp.toPx(), p)
-            if (node.path != null) drawCircle(c.primary, radius, p)
-            else drawCircle(c.tertiary, radius, p, style = Stroke(2.dp.toPx()))
+            val radius = (9f + 1.3f * node.links.coerceAtMost(12)).dp.toPx() * near
+            if (i == dropOn) drawCircle(c.tertiary, radius * 1.4f + 6.dp.toPx(), p, style = Stroke(3.dp.toPx()))
+            if (i == layout.held) drawCircle(c.primary.copy(alpha = .25f), radius * 1.4f + 10.dp.toPx(), p)
+            if (zoom < .35f) drawCircle(if (node.path != null) c.primary else c.tertiary, radius * .7f, p)
+            else cuttlefish(p, radius, colours, node.path != null)
             if (labels) {
                 val laid = measurer.measure(
                     node.title, if (node.path != null) labelStyle else mutedStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     constraints = Constraints(maxWidth = labelWidth),
                 )
-                drawText(laid, topLeft = Offset(p.x - laid.size.width / 2f, p.y + radius + 3.dp.toPx()))
+                drawText(laid, topLeft = Offset(p.x - laid.size.width / 2f, p.y + radius * 1.25f + 3.dp.toPx()))
             }
         }
+        trail.zipWithNext().forEachIndexed { i, (from, to) -> drawLine(c.error, from, to, strokeWidth = 4.dp.toPx() * (i + 1) / trail.size, cap = androidx.compose.ui.graphics.StrokeCap.Round) }
     }
 }
+
+/** Each link sways out of step with the rest, and only while the graph is moving. */
+private fun linkPhase(link: Int, frame: Int) = link * 1.7f + frame * .03f
+
+private fun tracePoints(a: Offset, b: Offset, phase: Float, scale: Float) = Tentacle.trace(a.x, a.y, b.x, b.y, phase, 11f * scale)
+
+/** Where a link runs on the screen, both to draw it and to tell whether the cutter crossed it. */
+private fun linkPoints(layout: GraphLayout, a: Int, b: Int, link: Int, frame: Int, zoom: Float, middleX: Float, middleY: Float, density: Float) = tracePoints(
+    Offset(middleX + layout.x[a] * zoom, middleY + layout.y[a] * zoom), Offset(middleX + layout.x[b] * zoom, middleY + layout.y[b] * zoom),
+    linkPhase(link, frame), zoom.coerceIn(.6f, 1.6f) * density,
+)
 
 private fun closestOther(layout: GraphLayout, skip: Int, x: Float, y: Float, within: Float): Int {
     var best = -1

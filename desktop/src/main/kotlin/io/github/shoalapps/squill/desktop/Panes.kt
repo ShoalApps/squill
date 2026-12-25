@@ -40,6 +40,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -84,15 +86,22 @@ import io.github.shoalapps.squill.notes.CalloutTone
 import io.github.shoalapps.squill.notes.Deck
 import io.github.shoalapps.squill.notes.Element
 import io.github.shoalapps.squill.notes.Graph
+import io.github.shoalapps.squill.notes.GraphColours
 import io.github.shoalapps.squill.notes.GraphLayout
 import io.github.shoalapps.squill.notes.GraphNode
 import io.github.shoalapps.squill.notes.Library
+import io.github.shoalapps.squill.notes.LinkCut
 import io.github.shoalapps.squill.notes.Markdown
 import io.github.shoalapps.squill.notes.SLIDE_H
 import io.github.shoalapps.squill.notes.SLIDE_W
+import io.github.shoalapps.squill.notes.Severed
 import io.github.shoalapps.squill.notes.Sketch
 import io.github.shoalapps.squill.notes.Slide
+import io.github.shoalapps.squill.notes.Tentacle
+import io.github.shoalapps.squill.notes.cuttlefish
 import io.github.shoalapps.squill.notes.readZip
+import io.github.shoalapps.squill.notes.severedTentacle
+import io.github.shoalapps.squill.notes.tentacle
 import java.io.ByteArrayInputStream
 import java.util.Base64
 
@@ -291,7 +300,11 @@ fun GraphPane(
     library: Library, onOpen: (GraphNode) -> Unit, modifier: Modifier = Modifier,
     onLink: (String, String, (Boolean) -> Unit) -> Unit = { _, _, _ -> },
     onUnlink: (String, String) -> Unit = { _, _ -> },
+    onCut: (List<Pair<GraphNode, GraphNode>>, (List<LinkCut>) -> Unit) -> Unit = { _, _ -> },
+    onMend: (List<LinkCut>, (Boolean) -> Unit) -> Unit = { _, _ -> },
 ) {
+    var cutting by rememberSaveable { mutableStateOf(false) }
+    var cut by remember { mutableStateOf<Pair<List<LinkCut>, String>?>(null) }
     val lastLayout = remember { arrayOfNulls<GraphLayout>(1) }
     var linked by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     var showUnwritten by rememberSaveable { mutableStateOf(true) }
@@ -300,28 +313,40 @@ fun GraphPane(
         Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Graph", style = MaterialTheme.typography.titleLarge)
             FilterChip(showUnwritten, { showUnwritten = !showUnwritten }, label = { Text("Unwritten notes") })
+            if (graph.edges.isNotEmpty() || cutting) FilterChip(cutting, { cutting = !cutting }, label = { Text("Cut links") })
             Text("${graph.nodes.size} notes, ${graph.edges.size} links", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Drag one note onto another to link them", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (cutting) "Drag across a tentacle to unlink its notes" else "Drag one note onto another to link them", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            cut?.let { (cuts, words) ->
+                Text(words, style = MaterialTheme.typography.labelMedium)
+                if (cuts.isNotEmpty()) TextButton(onClick = {
+                    onMend(cuts) { whole -> cut = if (whole) null else emptyList<LinkCut>() to "A note has changed since, so its link wasn't put back" }
+                }) { Text("Undo") }
+            }
             linked?.let { (path, target, words) ->
                 Text(words, style = MaterialTheme.typography.labelMedium)
                 TextButton(onClick = { onUnlink(path, target); linked = null }) { Text("Undo") }
             }
         }
         if (graph.nodes.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No notes to show yet") }
-        else GraphCanvas(graph, lastLayout, onOpen, onJoin = { from, to ->
+        else GraphCanvas(graph, lastLayout, cutting, onOpen, onCut = { pairs ->
+            onCut(pairs) { cuts ->
+                linked = null
+                if (cuts.isNotEmpty()) cut = cuts to (pairs.singleOrNull()?.let { (a, b) -> "Unlinked ${a.title} and ${b.title}" } ?: "Cut ${pairs.size} links")
+            }
+        }, onJoin = { from, to ->
             // Dragging a note that isn't written yet links the other way round.
             val (source, destination) = if (from.path != null) from to to else to to from
             val path = source.path
             if (path != null) {
                 val target = destination.path?.let { p -> destination.title.takeIf { library.resolver.resolve(it) == p } ?: p.removeSuffix(".md") } ?: destination.title
-                onLink(path, target) { changed -> linked = if (changed) Triple(path, target, "Linked ${source.title} to ${destination.title}") else null }
+                onLink(path, target) { changed -> cut = null; linked = if (changed) Triple(path, target, "Linked ${source.title} to ${destination.title}") else null }
             }
         }, Modifier.fillMaxSize())
     }
 }
 
 @Composable
-private fun GraphCanvas(graph: Graph, last: Array<GraphLayout?>, onOpen: (GraphNode) -> Unit, onJoin: (GraphNode, GraphNode) -> Unit, modifier: Modifier) {
+private fun GraphCanvas(graph: Graph, last: Array<GraphLayout?>, cutting: Boolean, onOpen: (GraphNode) -> Unit, onCut: (List<Pair<GraphNode, GraphNode>>) -> Unit, onJoin: (GraphNode, GraphNode) -> Unit, modifier: Modifier) {
     // Notes keep their places when the graph changes, so linking two doesn't scramble the rest.
     val layout = remember(graph) { GraphLayout(graph, from = last[0]).also { last[0] = it } }
     var frame by remember { mutableIntStateOf(0) }
@@ -345,9 +370,42 @@ private fun GraphCanvas(graph: Graph, last: Array<GraphLayout?>, onOpen: (GraphN
     }
     val c = MaterialTheme.colorScheme
     val measurer = rememberTextMeasurer(cacheSize = 256)
+    // Where each link crossed by the cutter was cut, and the cutter's own trail.
+    val struck = remember(graph) { mutableStateMapOf<Int, Float>() }
+    val trail = remember { mutableStateListOf<Offset>() }
+    val severed = remember { mutableStateListOf<Severed>() }
+    LaunchedEffect(severed.size) {
+        while (severed.isNotEmpty()) { withFrameNanos { }; severed.removeAll { it.progress() >= 1f }; frame++ }
+    }
+    fun sever() {
+        if (struck.isEmpty()) return
+        struck.forEach { (i, where) ->
+            val (a, b) = graph.edges[i]
+            severed += Severed(graph.nodes[a].id, graph.nodes[b].id, where, linkPhase(i, frame))
+        }
+        onCut(struck.keys.map { i -> graph.edges[i].let { (a, b) -> graph.nodes[a] to graph.nodes[b] } })
+        struck.clear()
+    }
     Canvas(
         modifier
-            .pointerInput(layout) {
+            .pointerInput(layout, cutting) {
+                if (cutting) {
+                    detectDragGestures(
+                        onDragStart = { struck.clear(); trail.clear(); trail += it },
+                        onDragEnd = { trail.clear(); sever() },
+                        onDragCancel = { trail.clear(); struck.clear() },
+                    ) { change, _ ->
+                        change.consume()
+                        val from = trail.lastOrNull() ?: change.previousPosition
+                        val to = change.position
+                        graph.edges.forEachIndexed { i, (a, b) ->
+                            if (i !in struck) Tentacle.crossing(linkPoints(layout, a, b, i, frame, zoom, size.width / 2f + panX, size.height / 2f + panY), from.x, from.y, to.x, to.y)?.let { struck[i] = it }
+                        }
+                        trail += to
+                        if (trail.size > 24) trail.removeAt(0)
+                    }
+                    return@pointerInput
+                }
                 fun worldX(x: Float) = (x - size.width / 2f - panX) / zoom
                 fun worldY(y: Float) = (y - size.height / 2f - panY) / zoom
                 var grabX = 0f; var grabY = 0f
@@ -400,8 +458,16 @@ private fun GraphCanvas(graph: Graph, last: Array<GraphLayout?>, onOpen: (GraphN
                     }
                 }
             }
-            .pointerInput(graph) {
+            .pointerInput(graph, cutting) {
                 detectTapGestures { tap ->
+                    if (cutting) {
+                        // A click on a tentacle cuts it too.
+                        graph.edges.indices.map { i ->
+                            val (a, b) = graph.edges[i]
+                            i to Tentacle.nearest(linkPoints(layout, a, b, i, frame, zoom, size.width / 2f + panX, size.height / 2f + panY), tap.x, tap.y)
+                        }.minByOrNull { it.second.first }?.takeIf { it.second.first < 12f }?.let { (i, hit) -> struck[i] = hit.second; sever() }
+                        return@detectTapGestures
+                    }
                     val px = (tap.x - size.width / 2f - panX) / zoom
                     val py = (tap.y - size.height / 2f - panY) / zoom
                     layout.nearest(px, py, 20f / zoom)?.let { onOpen(graph.nodes[it]) }
@@ -420,22 +486,50 @@ private fun GraphCanvas(graph: Graph, last: Array<GraphLayout?>, onOpen: (GraphN
         }
         val middle = Offset(size.width / 2f + panX, size.height / 2f + panY)
         fun at(i: Int) = Offset(middle.x + layout.x[i] * zoom, middle.y + layout.y[i] * zoom)
-        graph.edges.forEach { (a, b) -> drawLine(c.outlineVariant, at(a), at(b), 1.5f) }
+        val colours = GraphColours(c.primary, c.background, c.tertiary, c.error)
+        val near = zoom.coerceIn(.6f, 1.6f)
+        val thick = 7f * near
+        // Too many to draw with care, or too small to see it.
+        val plain = graph.edges.size > 800 || zoom < .35f
+        val apart = severed.associateBy { it.from to it.to }
+        graph.edges.forEachIndexed { i, (a, b) ->
+            if ((graph.nodes[a].id to graph.nodes[b].id) in apart) return@forEachIndexed
+            if (plain) drawLine(if (i in struck) colours.cut else colours.arm, at(a), at(b), 2f)
+            else tentacle(linkPoints(layout, a, b, i, frame, zoom, middle.x, middle.y), thick, if (i in struck) colours.cut else colours.arm, colours.sucker.takeIf { zoom > .7f })
+        }
+        severed.forEach { s ->
+            val a = graph.nodes.indexOfFirst { it.id == s.from }
+            val b = graph.nodes.indexOfFirst { it.id == s.to }
+            if (a >= 0 && b >= 0) severedTentacle(tracePoints(at(a), at(b), s.phase, near), thick, colours.cut, s.at, s.progress())
+        }
         val labels = graph.nodes.size <= 120 || zoom > 1.2f
         graph.nodes.forEachIndexed { i, node ->
             val p = at(i)
             if (p.x < -200f || p.y < -60f || p.x > size.width + 200f || p.y > size.height + 60f) return@forEachIndexed
-            val radius = (5f + 1.6f * node.links.coerceAtMost(12)) * zoom.coerceIn(.6f, 1.6f)
-            if (i == dropOn) drawCircle(c.tertiary, radius + 8f, p, style = Stroke(3f))
-            if (i == layout.held) drawCircle(c.primary.copy(alpha = .25f), radius + 12f, p)
-            if (node.path != null) drawCircle(c.primary, radius, p) else drawCircle(c.tertiary, radius, p, style = Stroke(2f))
+            val radius = (9f + 1.3f * node.links.coerceAtMost(12)) * near
+            if (i == dropOn) drawCircle(c.tertiary, radius * 1.4f + 5f, p, style = Stroke(3f))
+            if (i == layout.held) drawCircle(c.primary.copy(alpha = .25f), radius * 1.4f + 9f, p)
+            if (zoom < .35f) drawCircle(if (node.path != null) c.primary else c.tertiary, radius * .7f, p)
+            else cuttlefish(p, radius, colours, node.path != null)
             if (labels) {
                 val laid = measurer.measure(node.title, TextStyle(color = if (node.path != null) c.onSurface else c.onSurfaceVariant, fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, constraints = Constraints(maxWidth = 200))
-                drawText(laid, topLeft = Offset(p.x - laid.size.width / 2f, p.y + radius + 3f))
+                drawText(laid, topLeft = Offset(p.x - laid.size.width / 2f, p.y + radius * 1.25f + 3f))
             }
         }
+        trail.zipWithNext().forEachIndexed { i, (from, to) -> drawLine(c.error, from, to, 4f * (i + 1) / trail.size, StrokeCap.Round) }
     }
 }
+
+/** Each link sways out of step with the rest, and only while the graph is moving. */
+private fun linkPhase(link: Int, frame: Int) = link * 1.7f + frame * .03f
+
+private fun tracePoints(a: Offset, b: Offset, phase: Float, scale: Float) = Tentacle.trace(a.x, a.y, b.x, b.y, phase, 11f * scale)
+
+/** Where a link runs on the screen, both to draw it and to tell whether the cutter crossed it. */
+private fun linkPoints(layout: GraphLayout, a: Int, b: Int, link: Int, frame: Int, zoom: Float, middleX: Float, middleY: Float) = tracePoints(
+    Offset(middleX + layout.x[a] * zoom, middleY + layout.y[a] * zoom), Offset(middleX + layout.x[b] * zoom, middleY + layout.y[b] * zoom),
+    linkPhase(link, frame), zoom.coerceIn(.6f, 1.6f),
+)
 
 /** Orange isn't in the app's own colours, so a light and a dark one stand in, each readable on its background. */
 private fun CalloutTone.colour(c: ColorScheme): Color = when (this) {
