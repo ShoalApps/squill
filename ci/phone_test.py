@@ -77,9 +77,11 @@ def type_text(words):
     time.sleep(1)
 
 
-def back():
-    shell("input keyevent BACK")
-    time.sleep(1.2)
+def hide_keyboard():
+    # Back leaves the screen instead when there's no keyboard to hide.
+    if "mInputShown=true" in shell("dumpsys input_method"):
+        shell("input keyevent BACK")
+        time.sleep(1.2)
 
 
 def drag(label):
@@ -163,7 +165,7 @@ def main():
     tap("New note")
     tap("Note text")
     type_text("written in the old version")
-    back()
+    tap("Back")
     find("Untitled")
     for kind, canvas in (("New drawing", "Drawing canvas"), ("New painting", "Painting canvas")):
         tap("New checklist, drawing, painting or presentation")
@@ -248,14 +250,14 @@ def main():
     type_text("correct horse")
     tap("Password again")
     type_text("correct horse")
-    back()
+    hide_keyboard()
     tap("Create locked vault")
     tap("New locked note")
     tap("Name")
     type_text("Secret")
     tap("Locked note text")
     type_text("only for me")
-    back()
+    hide_keyboard()
     tap("Back")
     find("Secret")
     restart()
@@ -263,7 +265,7 @@ def main():
     tap("Locked notes")
     tap("Password")
     type_text("correct horse")
-    back()
+    hide_keyboard()
     tap("Unlock")
     find("Secret")
     done("locked note opens again with its password")
