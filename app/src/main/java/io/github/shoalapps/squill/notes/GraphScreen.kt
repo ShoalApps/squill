@@ -275,7 +275,7 @@ private fun GraphCanvas(graph: Graph, last: Array<GraphLayout?>, cutting: Boolea
         fun at(i: Int) = Offset(middle.x + layout.x[i] * zoom, middle.y + layout.y[i] * zoom)
         val colours = GraphColours(c.primary, c.background, c.tertiary, c.error)
         val near = zoom.coerceIn(.6f, 1.6f)
-        val thick = 7.dp.toPx() * near
+        val thick = 9.dp.toPx() * near
         // Too many to draw with care, or too small to see it.
         val plain = graph.edges.size > 400 || zoom < .35f
         val apart = severed.associateBy { it.from to it.to }
@@ -294,7 +294,7 @@ private fun GraphCanvas(graph: Graph, last: Array<GraphLayout?>, cutting: Boolea
         graph.nodes.forEachIndexed { i, node ->
             val p = at(i)
             if (p.x < -200f || p.y < -60f || p.x > size.width + 200f || p.y > size.height + 60f) return@forEachIndexed
-            val radius = (9f + 1.3f * node.links.coerceAtMost(12)).dp.toPx() * near
+            val radius = cuttlefishSize(node.links).dp.toPx() * near
             if (i == dropOn) drawCircle(c.tertiary, radius * 1.4f + 6.dp.toPx(), p, style = Stroke(3.dp.toPx()))
             if (i == layout.held) drawCircle(c.primary.copy(alpha = .25f), radius * 1.4f + 10.dp.toPx(), p)
             if (zoom < .35f) drawCircle(if (node.path != null) c.primary else c.tertiary, radius * .7f, p)

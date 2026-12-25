@@ -99,6 +99,7 @@ import io.github.shoalapps.squill.notes.Sketch
 import io.github.shoalapps.squill.notes.Slide
 import io.github.shoalapps.squill.notes.Tentacle
 import io.github.shoalapps.squill.notes.cuttlefish
+import io.github.shoalapps.squill.notes.cuttlefishSize
 import io.github.shoalapps.squill.notes.readZip
 import io.github.shoalapps.squill.notes.severedTentacle
 import io.github.shoalapps.squill.notes.tentacle
@@ -420,7 +421,7 @@ private fun GraphCanvas(graph: Graph, last: Array<GraphLayout?>, cutting: Boolea
                 }
                 detectDragGestures(
                     onDragStart = { at ->
-                        layout.nearest(worldX(at.x), worldY(at.y), 20f / zoom)?.let {
+                        layout.nearest(worldX(at.x), worldY(at.y), 26f / zoom)?.let {
                             // Keeps the note where it was grabbed.
                             grabX = layout.x[it] - worldX(at.x); grabY = layout.y[it] - worldY(at.y)
                             layout.held = it; settle++
@@ -470,7 +471,7 @@ private fun GraphCanvas(graph: Graph, last: Array<GraphLayout?>, cutting: Boolea
                     }
                     val px = (tap.x - size.width / 2f - panX) / zoom
                     val py = (tap.y - size.height / 2f - panY) / zoom
-                    layout.nearest(px, py, 20f / zoom)?.let { onOpen(graph.nodes[it]) }
+                    layout.nearest(px, py, 26f / zoom)?.let { onOpen(graph.nodes[it]) }
                 }
             },
     ) {
@@ -488,7 +489,7 @@ private fun GraphCanvas(graph: Graph, last: Array<GraphLayout?>, cutting: Boolea
         fun at(i: Int) = Offset(middle.x + layout.x[i] * zoom, middle.y + layout.y[i] * zoom)
         val colours = GraphColours(c.primary, c.background, c.tertiary, c.error)
         val near = zoom.coerceIn(.6f, 1.6f)
-        val thick = 7f * near
+        val thick = 9f * near
         // Too many to draw with care, or too small to see it.
         val plain = graph.edges.size > 800 || zoom < .35f
         val apart = severed.associateBy { it.from to it.to }
@@ -506,7 +507,7 @@ private fun GraphCanvas(graph: Graph, last: Array<GraphLayout?>, cutting: Boolea
         graph.nodes.forEachIndexed { i, node ->
             val p = at(i)
             if (p.x < -200f || p.y < -60f || p.x > size.width + 200f || p.y > size.height + 60f) return@forEachIndexed
-            val radius = (9f + 1.3f * node.links.coerceAtMost(12)) * near
+            val radius = cuttlefishSize(node.links) * near
             if (i == dropOn) drawCircle(c.tertiary, radius * 1.4f + 5f, p, style = Stroke(3f))
             if (i == layout.held) drawCircle(c.primary.copy(alpha = .25f), radius * 1.4f + 9f, p)
             if (zoom < .35f) drawCircle(if (node.path != null) c.primary else c.tertiary, radius * .7f, p)
