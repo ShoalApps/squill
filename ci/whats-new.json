@@ -1,6 +1,3 @@
 [
-  {"title": "Squill is now CuttleNotes", "body": "A new name and icon, and part of Cuttle Apps, which was called Shoal. Your notes, settings, folders and paired devices all stay as they were, and this installs as a normal update."},
-  {"title": "Tick things off from the list", "body": "Checklists show their first few items on the card, and you can tick them without opening the note."},
-  {"title": "One New button", "body": "Notes, checklists, drawings, paintings and presentations all start from the same place."},
-  {"title": "Search up top", "body": "The search bar is always there above your notes."}
+  {"title": "A much smaller download", "body": "The same app with the unused parts of its libraries taken out. Every release is now used on a test phone, updating from an old version, before it's published."}
 ]
